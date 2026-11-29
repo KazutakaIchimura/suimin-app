@@ -1,0 +1,354 @@
+# 見た目と画面の移動（タブ・配色・アイコン）
+
+## 1. 概要
+- アプリ全体の見た目を整える。01〜03 の画面は色・文字の大きさ・余白の指定がほぼなく、OS の既定の文字が並ぶだけだった
+- 下にネイティブのタブ（`expo-router/native-tabs` の `NativeTabs`）を置き、「記録」「推移」「アラーム」の3つの画面を切り替える。iOS 26 では OS 標準の Liquid Glass のタブバーになる
+- 配色は OS のライト・ダークの設定に合わせて切り替える（2組の配色）
+- アイコンは `expo-symbols` で出す（iOS は SF Symbols、Android は Material Symbols）。書体は OS 標準
+- 画面上部の見出し（ヘッダー）を日本語にする（今はルート名の `index`・`chart`・`alarm`・`sleep/[date]` がそのまま出ている）
+- 時刻・睡眠時間などの数字を大きく出し、ボタン・カードを押せる見た目にする。睡眠ステージの内訳に色の横棒を足す
+- 業務ロジック（同期・集計・候補の計算・アラームの設定）は変えない。変えるのは、画面の部品・ルートの置き場所・画面用のフック（返す値の形、タブに戻ったときの読み直し）と、03 の整形サービスに足す分けた文言の関数だけ
+
+## 2. 背景
+- 人間が 2026-11-29 に Expo Go（画面確認モード）で iPhone から画面を見て「非常に殺風景」と判断した。要件（`docs/requirement.md`）の機能は 01〜03 でそろったので、毎日使える見た目にする
+- 方向は人間が 2026-11-30 に、比較を見て決めた
+  - 配色：OS のライト・ダークに合わせる（ダーク固定・ライト固定は選ばなかった）
+  - 画面の移動：下にタブを置く（今のまま一覧から各画面へ進む形は選ばなかった）
+  - タブの方式：ネイティブのタブ（JS の `Tabs` は選ばなかった。iOS 26 の Liquid Glass にしたいため）
+  - アイコン：`expo-symbols`（`@expo/vector-icons` は SDK 58 のドキュメントで「非推奨になる予定」とされている）
+  - 書体：OS 標準（独自の書体は入れない）
+  - 一覧の「週・月の推移」ボタンはタブと重なるので消す。アラームの入口（設定中のアラームの時刻）は一覧の上に残す
+  - 日ごとの詳細は「記録」タブの中で開く（タブは出したまま）
+- 画面構成は、実機で使って変える可能性がある（PR #1 への人間のコメント）。今回も、判定・文言・整形はフックとサービスに置いたまま、画面の部品は表示と操作の受け付けだけにする
+
+## 3. 詳細設計
+
+### 3.1 画面の移動
+- 下のタブは3つ。ラベルとアイコン（`NativeTabs.Trigger.Icon` の `sf`＝iOS、`md`＝Android の Material Symbols）
+
+| タブ | ルートのグループ | 最初の画面（URL） | アイコン（iOS／Android） |
+| --- | --- | --- | --- |
+| 記録 | `(record)` | 一覧（`/`） | `bed.double.fill`／`bed` |
+| 推移 | `(chart)` | 週・月のグラフ（`/chart`） | `chart.bar.fill`／`bar_chart` |
+| アラーム | `(alarm)` | アラーム（`/alarm`） | `alarm.fill`／`alarm` |
+
+- ネイティブのタブにはヘッダーがないため、タブごとに Stack を入れ子にする（SDK 58 の native-tabs のドキュメント）。詳細（`/sleep/<帰属日>`）は「記録」の Stack に置く
+- URL は今と同じ（グループの名前は URL に出ない）。そのため、今の移動の関数（`router.push('/sleep/…')`・`router.navigate('/alarm')`）と E2E のディープリンクは変えない
+- 移動の動き（2026-11-30、Jest の `renderRouter` で使い捨てのテストを書いて確かめた）
+  - アラームのタブ（`/alarm`）で `router.back()` すると、前に開いていたタブ（例：一覧 `/`）に戻る（タブの履歴で戻る。2026-11-30 に Jest で確かめた）。Android の端末の戻るボタンの動きは別で、3.9 の実機で確かめる
+  - グラフの日を押すと（`router.push('/sleep/<帰属日>')`）、「記録」タブに切り替わって詳細が開く。戻ると「記録」の一覧に戻る（グラフには戻らない。人間が了承）
+  - アラームの入口を押す・アプリを開いた理由（03 のスヌーズ）で `router.navigate('/alarm')` すると、「アラーム」タブに切り替わる。続けて呼んでも積み増さない
+  - 詳細の URL から開くと、詳細の下に一覧が入る（戻ると一覧）。「記録」の Stack の最初の画面を一覧にする（`unstable_settings` の `initialRouteName: 'index'`）
+- 一覧の「週・月の推移」ボタンと、フックの `openChart` は消す（タブで移る）
+- タブを切り替えても、一度開いた各タブの画面は作り直さない（ネイティブのタブの動き）。グラフで選んだ期間などは、タブを行き来しても残る（2026-11-30、Jest で画面の状態が残ることを確かめた）
+
+#### タブに戻ったとき（フォーカス）
+- 01〜03 のフックは「画面を開く＝画面を作る」前提で、画面ができたときに読み直し、描画のときに「今」を取っている。タブでは画面が残るため、戻っても描き直されず、「今から寝る」の候補が前に開いた時刻のままになる。そこで、タブの画面に戻ったとき（expo-router の `useFocusEffect`。最初に開いたときも呼ばれる）の2回目以降（タブに戻ったとき）を、今の「画面を開いたとき」と同じに扱う（2026-11-30、ネイティブのタブで Jest でも戻るたびに呼ばれることを確かめた）
+  - ネイティブのタブは、起動時にまだ開いていないタブの画面も作る。また、詳細の URL から開くと、下の一覧も先に作る（どちらも 2026-11-30 に Jest で確かめた。`/` で起動するとアラームの画面も作られ、フォーカスは移ったときに来る）。そのままでは「画面ができたとき」と「最初に開いたとき」がずれ、アラームの画面の読み込みが起動時に走り、候補は起動時の今のままになる
+  - そこで、各画面の中身を「初めてフォーカスしたときに作り、そのあとは残す」部品（`src/lib/mount-on-first-focus.tsx` の `MountOnFirstFocus`。`useIsFocused` で初めて `true` になったら子を描き、以後は描いたままにする）で包む。`src/app/` の各画面のルートファイルが、features の画面の部品をこれで包んで描画する。これで「画面ができたとき＝初めて開いたとき」になり、01〜03 の「画面を開いたとき」の前提が保たれる（2026-11-30 に Jest で確かめた：どのタブも、詳細の URL から開いた下の一覧も、画面ができたのと同じときに最初のフォーカスが来る）
+  - 画面ができたときの読み込み（今の `useEffect`）は残し、`useFocusEffect` は最初の1回（画面ができたのと同じとき）を飛ばして、2回目以降だけ読み直す。最初に開いたときに2回読まないため。また、ルーターを通さずに画面の部品を描く既存の中間テスト（DB の読み取りの失敗を起こすもの）では `useFocusEffect` が呼ばれない（例外も出ない。2026-11-30 に Jest で確かめた）ので、最初の読み込みを `useFocusEffect` に移すと、それらのテストで読み込みが黙って起きなくなる
+  - 描き直しは、フックの中の「戻った回数」の状態を増やして起こす（`'use no memo'` のフックは描画のたびに「今」を取るので、描き直せば新しい今になる）
+  - 前面に戻ったとき（`AppState` の `background` → `active`）の今の処理はそのまま残す（アプリを閉じずに別のアプリから戻ったとき用。タブに戻ったときとは別のきっかけで、両方で動く）
+  - 03 `use-smart-alarm.ts`：戻ったときに、設定中のアラームを読み直し（`reloadNext`）、使う値を読み直し（読み直しのきっかけの回数を増やす）、描き直す（「今」を取り直すので、今から寝るの候補・就寝予定の既定が新しい時刻になる）
+  - 03 `use-smart-alarm-entry.ts`：「記録」タブに戻ったときに、設定中のアラームを読み直す
+  - 01 `use-sleep-record-list.ts`・`use-sleep-record-detail.ts`、02 `use-sleep-record-chart.ts`：戻ったときに描き直す（「今日」を取り直す。日付の書き方・グラフの範囲・未来の日が新しい今日になる）。一覧と詳細のフックには今 `'use no memo'` がないので足す（React Compiler が描画中の `now()` をキャッシュすると、描き直しても今日が変わらないため。02・03 のフックと同じ）。DB の読み直しは今のまま（版番号が上がったとき）
+  - そのまま残すもの：選んだ就寝予定・起きたい時刻、グラフで選んだ期間（入力した値は残す。就寝予定は過ぎたら今に戻る 03 の規則のまま）。操作の結果の案内は今も store に持っていて画面を開き直しても残るので、今のまま（次の操作か 03 の規則で消える）
+
+### 3.2 配色
+- OS の設定（`useColorScheme`）がダークならダーク、それ以外（ライト・不明）はライトの配色を使う。`app.json` の `userInterfaceStyle` は今のまま `automatic`。Android の開発ビルドに要る `expo-system-ui` は導入済み
+- 配色は純粋なデータ（`src/lib/ui/app-theme.ts`）として持ち、画面の部品は名前（役割）で色を使う。色の値を部品に直書きしない
+
+| 役割 | ライト | ダーク | 使う場所 |
+| --- | --- | --- | --- |
+| `background` | `#F5F6FB` | `#0E1330` | 画面の背景 |
+| `surface` | `#FFFFFF` | `#1A2147` | カード・ヘッダー |
+| `surfaceMuted` | `#ECEEF7` | `#232B57` | 選んでいない切り替えボタン・横棒の下地 |
+| `border` | `#DDE1EE` | `#2C3566` | カードの線・区切り |
+| `text` | `#1B1F3B` | `#E8EAF6` | 本文・数字 |
+| `textMuted` | `#5A6080` | `#A9AFD1` | 補足・見出しの小さな文字 |
+| `primary` | `#4F5BD5` | `#8FA2FF` | 差し色・選んだタブ・ボタン |
+| `onPrimary` | `#FFFFFF` | `#0E1330` | `primary` の上の文字 |
+| `danger` | `#C62845` | `#FF7A8A` | 失敗の表示 |
+| `chartBar` | `#4F5BD5` | `#8FA2FF` | グラフの棒（睡眠時間） |
+| `chartBand` | `#8E7CC3` | `#B9A6F0` | グラフの帯（就寝〜起床） |
+| `stageDeep` | `#3B4BC8` | `#5C6CFF` | ステージ「深い」 |
+| `stageLight` | `#7C8CF0` | `#9AA8FF` | ステージ「浅い」 |
+| `stageRem` | `#B07CE8` | `#C79BFF` | ステージ「REM」 |
+| `stageAwake` | `#F0A35E` | `#FFB877` | ステージ「覚醒」 |
+| `stageUnspecified` | `#A3A8BF` | `#7A809E` | ステージ「不明」 |
+
+- 文字の見やすさ：文字に使う組み合わせ（`text`・`textMuted`・`primary`・`danger` と `background`・`surface`、`text`・`textMuted`・`primary` と `surfaceMuted`（`secondary` のボタン・選んでいない切り替え・昼寝のラベル）、`onPrimary` と `primary`）は、ライト・ダークとも WCAG AA のコントラスト比 4.5:1 以上にする（2026-11-30 に計算して全組み合わせ 4.79 以上を確認。テスト U12-2 で守る）
+- expo-router の `ThemeProvider`（`'expo-router'` から import。SDK 56 以降）に、配色から作ったナビゲーションの色（`primary`・`background`・`card`＝`surface`・`text`・`border`・`notification`＝`danger`）を渡す。ヘッダー・画面の背景・戻るボタンの色がこれで決まる。iOS 26 のネイティブのタブ・Stack で白い背景が一瞬出るのもこれで防ぐ（SDK 58 のドキュメント）
+- タブバーの色：選んだタブのアイコン・ラベルは `primary`（`NativeTabs` の `tintColor`）。iOS 26 ではタブバーの背景は Liquid Glass になり、背景色は指定しない（ドキュメントで、iOS 26 では背景色の指定が効かないとされている）。Android のタブバーの背景は `surface`
+- 起動時の DB の準備の失敗（`src/lib/migration-gate.tsx`）の表示も、配色の `background`・`text` を使う。`MigrationGate` は `AppThemeProvider` の外にあるため、失敗の表示の部品が `useAppTheme()` を直接呼ぶ（OS の設定を読むだけなので、ナビゲーションの色は要らない）
+
+### 3.3 文字と部品
+- 書体は OS 標準。文字の種類を5つに決め、画面の部品はこの名前で使う（`src/lib/ui/app-text.tsx`）
+
+| 種類 | 大きさ・太さ | 使う場所 |
+| --- | --- | --- |
+| `display` | 34・太字・数字の幅をそろえる（`fontVariant: ['tabular-nums']`） | 設定中のアラームの時刻、詳細の合計睡眠時間 |
+| `number` | 22・太字・数字の幅をそろえる | 一覧の睡眠時間、候補の時刻、平均の値 |
+| `heading` | 17・太字 | 節の見出し（「今から寝る」など） |
+| `body` | 15 | 本文・ボタンの文字 |
+| `caption` | 13・`textMuted` | 補足（時刻の範囲・使う値の説明・目盛り） |
+
+- 文字の大きさは OS の文字サイズ設定に合わせて大きくなる（React Native の既定のまま。止めない）
+- 共通の部品（`src/lib/ui/`）
+  - カード（`app-card.tsx`）：`surface` の背景・角丸 16・内側の余白 16。押せるカードは押している間だけ薄くする（`Pressable` の `pressed` で不透明度 0.7。押している一瞬だけなので、文字の見やすさの組み合わせには入れない）。押せないとき（`disabled`）は押しても何もせず、読み上げの状態を `disabled` にし、不透明度 0.4 にする。押せるカードは右端に「›」のアイコン（`chevron.right`／`chevron_right`）
+  - ボタン（`app-button.tsx`）：種類は `primary`（塗り）・`secondary`（`surfaceMuted` の塗り）・`text`（文字だけ）。押せないとき（`disabled`）は薄くする（不透明度 0.4）。押せる範囲は縦 44 以上
+  - アイコン（`app-icon.tsx`）：`expo-symbols` の `SymbolView` に、iOS と Android の名前（`name={{ ios, android }}`）と色（配色の役割の名前で受け取り、既定は `textMuted`。値は `useAppTheme()` から引く）・大きさ（既定 20）を渡すだけ。読み上げの対象にしない（意味は隣の文字で伝える）
+  - 失敗・案内のカード（`app-notice.tsx`）：左にアイコン、右に文言とボタン。種類は `info`（`primary` のアイコン）・`error`（`danger` のアイコン）
+- 画面の余白：画面の左右 16、カードの間 12、節の間 24
+
+### 3.4 画面ごとの見た目
+案内・ボタンの文言、読み上げの文字、出す条件は 01〜03 の設計書のとおりで、変えない（変えるのは並べ方と見た目。見た目のために足す見出しと分けた文字は、この節と 3.5 に書く）。文言を2つの文字に分けて出すところは、読み上げの文字（`accessibilityLabel`）を今の1本の文字のままにする（読み上げと、文言でボタンを探す既存のテストと E2E を変えないため）。押せない部品（設定中のアラームのカードの文字の部分・平均のカード）も、`accessible` で1つの要素にまとめて同じ読み上げの文字を付ける（分けた文字がそれぞれ別の要素として読み上げられないように）。`accessible` でまとめると子の要素は読み上げ・操作から外れるので、まとめるのは文字だけの View にし、ボタン（設定中のアラームのカードの「解除」など）はその外の別の要素に置く。
+
+#### 記録（一覧、`/`）
+- ヘッダー「睡眠の記録」
+- いちばん上にアラームの入口のカード（押せるカード）：アラームのアイコン（`alarm`／`alarm`）、小さな「アラーム」と、大きな（`number`）時刻または「未設定」。読み込み中・読み取りの失敗は「アラーム」だけ（03 の 3.4 のとおり）。読み上げの文字は今の「アラーム 6:58」「アラーム 未設定」「アラーム」
+- 連携状態の案内は案内のカード（`info`）。同期の失敗・読み取りの失敗は失敗のカード（`error`）。「再試行」などのボタンは `primary`
+- 日ごとの行はカード（押せるカード）：上に日付（`caption`）、大きな睡眠時間（`number`）、その下に就寝〜起床の時刻（`caption`）。昼寝があれば「昼寝 …」を小さなラベル（`surfaceMuted` の角丸）で出す
+- 読み込み中は、画面の中央に `ActivityIndicator`（`primary`）と「読み込み中」
+
+#### 詳細（`/sleep/<帰属日>`）
+- ヘッダー「睡眠の詳細」
+- いちばん上に日付（`heading`、一覧と同じ 01 の `formatDate`。例「11月29日（土）」）
+- 主睡眠のカード：大きな合計睡眠時間（`display`）、就寝〜起床の時刻（`caption`）
+- ステージ内訳のカード：色の横棒（高さ 12、角丸。ステージごとに分の長さの比（`flex` に分を渡す）で、深い→浅い→REM→覚醒→不明の順に並べる。01 の内訳の並びのまま）。割合（%）は四捨五入のため合計が 99・101 になりうるので長さには使わず、分の比にして横棒の幅いっぱいにちょうど収める。01 の内訳は1分未満のステージを出さないので、長さ 0 の区間はできない。横棒の下に、ステージごとの行（色の丸・今の文言「深い 1時間30分 20%」）を出す。横棒は読み上げの対象にしない（行の文言で伝える）。ステージがなければ今のまま「ステージ情報なし」
+- 昼寝は「昼寝」の見出しの下にカードで並べる（時刻・睡眠時間）
+- 日付が正しくない・データなし・読み取りの失敗は、画面の中央にアイコンと文言（失敗のときは「再試行」の `primary` ボタン）
+
+#### 推移（`/chart`）
+- ヘッダー「睡眠の推移」
+- 週・月の切り替えは、横に並べた2つのボタン（選んだほうは `primary` の塗り・`onPrimary` の文字、選んでいないほうは `surfaceMuted`）。読み上げの「選択中」（`accessibilityState.selected`）は今のまま
+- 期間の移動は、左右の矢印のアイコンボタン（`chevron.left`／`chevron_left`、`chevron.right`／`chevron_right`）と、中央の期間の見出し（`heading`）。ボタンの読み上げの名前は今の「前の週」「次の月」など。押せないときは薄くする
+- 平均は3つの小さなカード（平均睡眠・就寝・起床）を横に並べ、上に小さな名前（`caption`）、下に値（`number`）。読み上げの文字は今の「平均 7時間25分」「就寝 23:40」「起床 7:05」
+- グラフはカードの中に置き、棒は `chartBar`、帯は `chartBand`、目盛りと日付の文字は `textMuted`（グラフの画面の部品が `useAppTheme()` から色を引き、棒・帯の色を描画の部品へ props で渡す。目盛り・日付の文字は画面の部品の中の文字なので、画面の部品が `textMuted` を使う。描画の部品は今のまま計算しない）
+- 期間に睡眠がないときは、カードの中にアイコンと今の文言
+
+#### アラーム（`/alarm`）
+- ヘッダー「アラーム」
+- 設定中のアラームのカード：小さな「次のアラーム」と、大きな時刻（`display`。今日でなければ日付、スヌーズなら「（スヌーズ）」を時刻の下に `caption`）。設定されていなければ「アラームは設定されていません」（`body`）。「解除」は `secondary` のボタン。読み上げの文字は今の「次のアラーム 6:58」
+- 操作の結果と案内（設定した・失敗した・許可がないなど）は案内のカード（失敗は `error`、それ以外は `info`）
+- 使う値の説明（「入眠 14分（標準値…）・1サイクル 90分…」）は、情報のアイコン（`info.circle`／`info`）と `caption` で出す
+- 「今から寝る」「起床時刻を指定」は節の見出し（`heading`）。候補はカード（押せるカード）：大きな時刻（`number`）と、その右に説明（`caption`。例「4サイクル・6時間14分後」「希望の時刻・8時間30分」）。読み上げの文字は今の「5:14 4サイクル（6時間14分後）」
+- 就寝予定・起きたい時刻の入力は、カードの中の行：左に名前（「就寝予定」「起きたい時刻」）、右に時刻（`number`、`primary`）。読み上げの文字は今の「就寝予定 23:34」。押すと今のまま OS の時刻ピッカー
+- 操作中（`busy`）は候補のカード・解除のボタンを `disabled` にする（押せないのは今のまま。見た目は薄くなる）
+
+### 3.5 画面用のフックが返す値の形の変更
+見た目のために、文言を分けて返す。分け方は純粋関数（サービス層）で決める。今の1本の文字を作る関数（`formatCandidate`・`formatNextAlarm`・`formatEntry`）は変えず、読み上げの文字に使い続ける（既存の単体テストがそのまま守る）。分けた値の関数は新しく足し、期待する文字を完全一致で単体テストする。分けた値をつないでも今の文字にはならない（区切りが「・」とかっこで違う）ので、読み上げには使わない
+
+- 03 `src/features/smart-alarm/smart-alarm-format.service.ts`
+  - 追加 `formatCandidateParts(candidate, mode)`：`{ time: '5:14', detail: '4サイクル・6時間14分後' }`（起床時刻を指定は「後」なし、希望の時刻は「希望の時刻・8時間30分」）。`formatCandidate` は今の文字のまま
+  - 追加 `formatNextAlarmParts(next, now)`：`{ caption: '次のアラーム', time: '6:58', note: '11月30日（月）' | '（スヌーズ）' | '11月30日（月）（スヌーズ）' | null }`。設定なしは `null`。`formatNextAlarm` は今の文字のまま
+  - 追加 `formatEntryParts(state, now)`：`{ caption: 'アラーム', value: '6:58' | '11月30日（月） 6:58' | '6:58（スヌーズ）' | '11月30日（月） 6:58（スヌーズ）' | '未設定' | null }`（読み込み中・失敗は `value: null`）。`formatEntry` は今の文字のまま
+- 03 `use-smart-alarm.ts`：候補のボタン（`CandidateButton`）に `time`・`detail` を足す（`label` は読み上げ用に残す）。`nextParts` を足す（`nextLabel` は読み上げ用に残す）
+- 03 `use-smart-alarm-entry.ts`：`parts` を足す（`label` は読み上げ用に残す）
+- 01 `use-sleep-record-detail.ts`：`found` に `dateLabel`（01 の `formatDate`。今日は `@/lib/clock` の `now()` を描画のたびに取り、他のフックと同じく `'use no memo'` にする）を足す。`breakdown` を文字の配列から `{ stage, label, minutes }` の配列にする（`label` は今の文字「深い 1時間30分 20%」、`minutes` は 01 のサービスが返す分のまま）。横棒の長さは `minutes` の比にする
+- 01 `use-sleep-record-list.ts`：`openChart` を消す
+- 02 `use-sleep-record-chart.ts`：変えない（平均は今も `total`・`bed`・`wake` を分けて返している。色は配色で、画面の状態ではないので、フックでは扱わない）
+- 画面の部品は、受け取った値を並べるだけ。色はどの部品も `useAppTheme()` の配色から引く（ステージの色は、ステージの名前から配色の役割を引く対応表 `STAGE_COLOR_ROLE` を `src/features/sleep-record/sleep-record-stage-color.ts` に1つだけ置き、横棒の部品と詳細の画面の色の丸の両方が使う。表示だけの対応（配色の役割の名前を返すだけ）で、業務の判定ではない）
+
+### 3.6 ファイル構成と責務
+
+#### 設定・依存
+- `npx expo install expo-symbols`（SDK 58 の推奨版 ~58.0.5。Android・iOS・Expo Go に対応）
+- ネイティブのタブは expo-router（導入済みの 58.0.32）の `expo-router/native-tabs`。追加のパッケージはない（中で `react-native-screens` を使う。導入済み）
+- `app.json` は変えない（`userInterfaceStyle: automatic` のまま）
+- 画面確認モード（`tools/expo-go-preview/`、`metro.config.js`）は変えない。`expo-symbols` は SDK 58 のドキュメントで Expo Go の対応が明記されている。ネイティブのタブは Expo Go の対応の記載がないが、中で使う `react-native-screens` は Expo Go に入っているので、偽物に差し替えずに動く見込み（3.9 で確かめる）
+
+#### 共通の見た目（`src/lib/ui/`。新規）
+どの機能にも属さない見た目の基盤として `src/lib/` に置く（3.8、architecture.md の `src/lib/` の説明）。
+- `src/lib/ui/app-theme.ts`：ライト・ダークの配色（3.2 の表）と、OS の設定から配色を選ぶ純粋関数 `themeOf(scheme)`、ナビゲーションの色を作る純粋関数 `navigationThemeOf(theme)`。React に依存しない
+- `src/lib/ui/use-app-theme.ts`：`useColorScheme()` を読み、`themeOf` の配色を返すフック
+- `src/lib/ui/app-theme-provider.tsx`：expo-router の `ThemeProvider` に `navigationThemeOf` の値を渡すだけ
+- `src/lib/ui/app-text.tsx`・`src/lib/ui/app-card.tsx`・`src/lib/ui/app-button.tsx`・`src/lib/ui/app-icon.tsx`・`src/lib/ui/app-notice.tsx`：3.3 の部品。表示と操作の受け付けだけ
+- `src/lib/ui/app-tabs.tsx`：タブ（`NativeTabs` と `NativeTabs.Trigger`）。タブの名前・ラベル・アイコンの名前は props で受け取って並べるだけ（ラベルなどの文字は `src/app/_layout.tsx` が渡す。`src/lib/ui/` に文言を置かないため）。色は配色から
+- `src/lib/ui/app-stack.tsx`：タブの中の Stack。受け取った画面の名前と見出し（`src/app/` の各グループの `_layout.tsx` が渡す）で `Stack.Screen` を並べるだけ
+
+#### 初めて開いたときに画面を作る部品（`src/lib/mount-on-first-focus.tsx`。新規）
+- 3.1 の `MountOnFirstFocus`。どの機能にも属さない画面の移動の基盤なので `src/lib/` に置く（見た目ではないので `src/lib/ui/` には置かない）
+
+#### 起動時の DB の準備（`src/lib/migration-gate.tsx`）
+- 失敗の表示に `useAppTheme()` の `background`・`text` を使う（文言・ログは変えない）
+
+#### 画面ルート（`src/app/`）
+ルートのファイルは今と同じく部品を描画するだけ。各画面のルートファイル（`index.tsx`・`sleep/[date].tsx`・`chart.tsx`・`alarm.tsx`）は、features の画面の部品を `MountOnFirstFocus` で包んで描画する。
+- `src/app/_layout.tsx`：`MigrationGate`・同期・アプリを開いた理由の部品の中に `AppThemeProvider` と `AppTabs` を置き、3.1 のタブの名前・ラベル・アイコンの名前を渡す（今の `<Stack />` を置き換える）。値を渡して描画するだけで、処理は書かない
+- `src/app/(record)/_layout.tsx`（新規）：`AppStack`（`index`「睡眠の記録」・`sleep/[date]`「睡眠の詳細」）と `unstable_settings = { initialRouteName: 'index' }`
+- `src/app/(record)/index.tsx`・`src/app/(record)/sleep/[date].tsx`：今の `index.tsx`・`sleep/[date].tsx` を移し、画面の部品を `MountOnFirstFocus` で包む
+- `src/app/(chart)/_layout.tsx`（新規）：`AppStack`（`chart`「睡眠の推移」）。`src/app/(chart)/chart.tsx`：今の `chart.tsx` を移す
+- `src/app/(alarm)/_layout.tsx`（新規）：`AppStack`（`alarm`「アラーム」）。`src/app/(alarm)/alarm.tsx`：今の `alarm.tsx` を移す
+
+#### 睡眠記録（`src/features/sleep-record/`）
+- `src/features/sleep-record/sleep-record-list-screen.tsx`：3.4 の一覧の見た目。「週・月の推移」ボタンを消す
+- `src/features/sleep-record/sleep-record-access-guide.tsx`：案内のカード・ボタンの見た目
+- `src/features/sleep-record/sleep-record-detail-screen.tsx`：3.4 の詳細の見た目
+- `src/features/sleep-record/sleep-record-stage-color.ts`（新規）：ステージの名前から配色の役割（`stageDeep` など）を引く対応表。横棒と内訳の行の色の丸が使う
+- `src/features/sleep-record/sleep-record-stage-bar.tsx`（新規）：ステージ内訳の色の横棒。`{ stage, minutes }` の配列を受け取り、分を `flex` にして並べるだけ
+- `src/features/sleep-record/sleep-record-chart-screen.tsx`：3.4 の推移の見た目。`useAppTheme()` の `chartBar`・`chartBand` を描画の部品に渡し、目盛り・日付の文字は `textMuted`
+- `src/features/sleep-record/sleep-record-chart-canvas.tsx`：棒・帯の色を props（`barColor`・`bandColor`）で受け取る（今の固定の色を消す）
+- `src/features/sleep-record/use-sleep-record-detail.ts`・`src/features/sleep-record/use-sleep-record-list.ts`：3.5 のとおり。3.1 の「タブに戻ったとき」の描き直し
+- `src/features/sleep-record/use-sleep-record-chart.ts`：3.1 の「タブに戻ったとき」の描き直し（`'use no memo'` は今もある）
+
+#### スマートアラーム（`src/features/smart-alarm/`）
+- `src/features/smart-alarm/smart-alarm-format.service.ts`：3.5 の分けた値の関数
+- `src/features/smart-alarm/use-smart-alarm.ts`・`src/features/smart-alarm/use-smart-alarm-entry.ts`：3.5 のとおり。3.1 の「タブに戻ったとき」の読み直し
+- `src/features/smart-alarm/smart-alarm-screen.tsx`・`src/features/smart-alarm/smart-alarm-entry.tsx`・`src/features/smart-alarm/smart-alarm-time-input.tsx`：3.4 のアラームの見た目
+
+#### テスト
+- `tests/integration/helpers/load-app.ts`：`warmUpApp` が読み込むルートのパスを新しい置き場所にする
+- `tests/setup/native-render-mocks.js`（既存。描画をネイティブで行うライブラリの差し替え）：`expo-symbols` が Jest で描けるか手順1で確かめ、描けなければ何も描かない部品に差し替える（testing.md の「OS の部品を出すライブラリ」と同じ扱い。描く絵は実機で確かめる）。ネイティブのタブは Jest で描けることを確かめ済み（3.1）なので差し替えない
+
+#### E2E（`tests/e2e/`）
+- `tests/e2e/chart-flow.yaml`：「週・月の推移」を押す代わりに、タブの「推移」を押す
+- `tests/e2e/alarm-flow.yaml`・`tests/e2e/alarm-ring.yaml`：入口を押す `tapOn: 'アラーム.*'` が、タブの「アラーム」にも当たりうる。入口に `testID`（`smart-alarm-entry`）を付け、`id` で押す。設定中のアラームの文字を確かめる `assertVisible: 'アラーム.* ${output.time}'`（`alarm-flow.yaml`）・`'次のアラーム .*（スヌーズ）'`（`alarm-ring.yaml`）は、読み上げの文字を1つの要素にまとめる（3.4）ので今の文字のまま当たる見込み。当たらなければ `id` で探して文字を確かめる形に直す
+- `tests/e2e/subflows/clear-alarm.yaml`：入口を待つ `extendedWaitUntil visible: 'アラーム.*'` と押す `tapOn: 'アラーム.*'` が、タブのラベル・ヘッダーの「アラーム」に当たりうる（入口が読み込まれる前に満たされる）。`id: smart-alarm-entry` で待って押す形に直す
+- アラームの画面から一覧へ戻る `back`（`alarm-flow.yaml`・`subflows/clear-alarm.yaml`）：タブでは、アラームの画面は「アラーム」タブの最初の画面になり、Android の戻るボタンの動き（記録タブに戻るか、アプリが閉じるか）はドキュメントで確かめられない。E2E はタブの「記録」を押す形（`tapOn: 記録`）に直し、戻るボタンの動きは 3.9 の実機で確かめる
+- `tests/e2e/seed/README.md`：E4 の説明「一覧から『週・月の推移』を開き」を「タブの『推移』を開き」に直す
+- 新しいフローは足さない（見た目の確かめは 3.9 の実機の確認で目で見る）
+
+### 3.7 ログ
+- 新しいログはない（見た目と移動だけで、失敗する処理を足さないため）
+
+### 3.8 自分で決めたこと（2026-11-30 人間が了承）
+- 共通の見た目の部品を `src/lib/ui/` に置く。architecture.md は「複数機能で共有したい処理は、安易に共通化せず、まず各機能に置く」とするが、配色と部品は全画面でそろえることが目的なので、どの機能にも属さない基盤として `src/lib/` に置く。architecture.md の `src/lib/` の説明に「見た目の基盤（配色・共通の部品）」を足した（chore で main へ反映）
+- タブとタブの中の Stack の宣言（`app-tabs.tsx`・`app-stack.tsx`）も `src/lib/ui/` に置き、`src/app/` は描画するだけにする
+- 3.2 の配色の値・3.3 の文字の大きさ・3.1 のアイコンの名前（実機で見て変えてよい）
+- 詳細のヘッダーは固定の「睡眠の詳細」にし、日付は画面の中に出す（ヘッダーに日付を出すと、画面ごとに見出しを作る処理が要るため）
+- ヘッダーの大きな見出し（iOS の large title）は使わない（タブの切り替えで見出しの高さが変わらないように。実機で見て変えてよい）
+- 推移の画面で選んだ期間は、タブを行き来しても残す（ネイティブのタブの既定の動き）
+- （2ラウンド目で追加、2026-11-30 人間が了承）アラームの画面で選んだ就寝予定・起きたい時刻も、タブを行き来しても残す（今は画面を開き直すと既定に戻る）。過ぎた就寝予定は 03 の規則で今に戻る
+- （2ラウンド目で追加）タブのラベル・ヘッダーの見出しの文字は `src/app/` のレイアウトから `src/lib/ui/` の部品へ渡し、`src/lib/ui/` に文言を置かない
+
+### 3.9 実機で確かめること（ドキュメントにない・Jest で確かめられない）
+- Expo Go（`npm run preview:go`）でネイティブのタブが出ること（ドキュメントに Expo Go の対応の記載がない。出なければ人間に報告して、JS の `Tabs` にするか相談する）
+- iOS 26 の Liquid Glass のタブバー、選んだタブの色、ラベル・アイコン（SF Symbols と Material Symbols の名前が存在すること）
+- ライト・ダークを端末の設定で切り替えたとき、全画面・ヘッダー・タブ・グラフ・時刻ピッカーの色が切り替わること。白い背景が一瞬出ないこと
+- OS の文字サイズを大きくしたとき、カードの中の文字が切れないこと
+- ステージの横棒・候補のカード・平均のカードの並び（狭い画面・月表示）
+- グラフの日を押すと記録タブの詳細が開き、戻ると一覧に戻ること
+- ヘッダーの見出しが日本語（「睡眠の記録」「睡眠の詳細」「睡眠の推移」「アラーム」）で出ること
+- Android の戻るボタンを、アラーム・推移のタブの最初の画面で押したときの動き（記録タブに戻るか、アプリが閉じるか）。記録タブの詳細で押すと一覧に戻ること
+- ステージの横棒の区間の長さが分の比になっていること
+- 見えていないタブの画面（作られたまま残る）の文字に、E2E の `assertVisible`・`tapOn` が当たらないこと（Android の読み上げの木に出るか）。当たるなら `id` で探す形に直す
+
+## 4. テスト影響範囲
+- URL は変わらないので、`renderRouter` の `initialUrl` と移動先の確かめ（`getPathname`）は変えない。`warmUpApp` の読み込むパスだけ直す
+- `tests/integration/features/sleep-record/sleep-record-list-screen.test.tsx`：「週・月の推移」ボタンのテスト（02 の I6-10、T043 など）を消す。ボタンを数える T151 から「週・月の推移」を除く記述を消す。「アラームの入口が『週・月の推移』より上」を「アラームの入口が案内より上」に直す
+- `tests/integration/features/sleep-record/sleep-record-chart-screen.test.tsx`：一覧の「週・月の推移」を押して `/chart` へ移るテスト（I6-1）を、`/chart` を開く（またはタブの移動の `router.navigate('/chart')`）に直す。平均を `getByText('平均 …')` で探すところは、読み上げの文字（`getByLabelText`）で探すように直す
+- `tests/integration/features/sleep-record/sleep-record-detail-screen.test.tsx`：内訳の行は文言が同じなので変わらない見込み。`breakdown` の型が変わるのはフックの中だけ
+- `tests/integration/features/smart-alarm/smart-alarm-screen.test.tsx`・`smart-alarm-entry.test.tsx`・`use-smart-alarm-handoff.test.tsx`：候補・入口はボタンの名前（読み上げの文字）で探しているので変わらない見込み。「次のアラーム …」を `getByText` で探すところは `getByLabelText` に直す
+- `tests/unit/features/smart-alarm/smart-alarm-format.service.test.ts`：分けた値の関数が増える（既存の項目は変わらない）
+- 操作中（`busy`）に候補・解除が押せないことを確かめる 03 の既存のテスト（`toBeDisabled`）：`AppCard`・`AppButton` は `disabled` を `Pressable` と読み上げの状態に渡す（I14-7）ので、そのまま通る見込み
+- E2E：3.6 の `chart-flow.yaml`・`alarm-flow.yaml`（入口を押すところと `assertVisible: 'アラーム.* ${output.time}'`）・`alarm-ring.yaml`（入口を押すところと `assertVisible: '次のアラーム .*（スヌーズ）'`）・`subflows/clear-alarm.yaml`（入口を待って押すところと `back`）・`alarm-flow.yaml` の `back`・`seed/README.md`
+- 01〜03 の中間テスト：ヘッダーの見出しの文字（今の `index` など）を確かめているテストはない（2026-11-30 に確認）
+- タブの画面が残ることの影響：`renderRouter` の中では、一度開いたタブの画面は隠れても描かれたまま残り、`getByText`・`getByRole` に当たる（2026-11-30 に Jest で確かめた。隠れた画面の文字も `includeHiddenElements` なしで当たる）。まだ開いていないタブは `MountOnFirstFocus` で作らないので当たらない。そのため、複数のタブを開く既存のテスト（一覧の入口からアラームの画面へ移って戻るもの、グラフから詳細へ移るもの（02 の T030）など）で、同じ文字・同じ名前のボタンが2つ以上になったら、画面ごとの `testID`（`sleep-record-list`・`sleep-record-chart-scroll` など既存のもの。なければ画面の部品の外枠に足す）を `within` で囲んで探すように直す。どのテストが当たるかは、手順3でルートを移したあとに全テストを走らせて洗い出す
+- ルーターを通さずに画面の部品を描く既存の中間テスト（`sleep-record-list-screen.test.tsx`・`sleep-record-detail-screen.test.tsx`・`sleep-record-chart-screen.test.tsx`・`smart-alarm-screen.test.tsx` の DB の読み取りの失敗を起こすもの）：画面ができたときの読み込みを残すので、そのまま通る見込み。`useFocusEffect` はルーターの外では呼ばれないだけで例外は出ない（2026-11-30 に確かめた）
+- `/alarm` から `router.back()` で `/` に戻る既存のテスト（`smart-alarm-entry.test.tsx` の T153、`smart-alarm-screen.test.tsx`、`use-smart-alarm-handoff.test.tsx`）：タブの履歴で `/` に戻ることを確かめたので、そのまま通る見込み
+- 「画面を閉じて開き直すと新しい値になる」前提の既存のテスト（`smart-alarm-screen.test.tsx` の T119）：タブでは画面を作り直さないが、戻ったときに読み直す（3.1）ので、期待はそのまま通る見込み。テストの名前と説明を「タブに戻る」に直す。通らなければ、作業を止めて 3.1 の読み直しの対象を見直す
+- `tests/integration/lib/migration-gate.test.tsx`：失敗の表示の文言は変えないので変わらない見込み
+
+## 5. 新規テストケース
+
+### 単体（`tests/unit/`）
+- U12 配色（`src/lib/ui/app-theme.ts`）
+  - U12-1 `themeOf`：`'dark'` はダーク、`'light'`・`null`・`undefined`（不明。導入済みの React Native の型は `'light' | 'dark'` で、`'unspecified'` は来ない）はライトの配色
+  - U12-2 文字の見やすさ：ライト・ダークとも、3.2 の文字に使う組み合わせのコントラスト比が 4.5 以上（WCAG の相対輝度の式で計算する）
+  - U12-3 `navigationThemeOf`：`primary`・`background`・`card`・`text`・`border`・`notification` に配色の値が入り、`dark` がダークの配色のときだけ `true`。フォントなど他の値は expo-router の `DefaultTheme`・`DarkTheme` のまま
+- U13 分けた文言（`smart-alarm-format.service.ts`）
+  - U13-1 `formatCandidateParts`：今から寝る（「4サイクル・6時間14分後」）、起床時刻を指定のサイクル（「後」なし）、希望の時刻（「希望の時刻・8時間30分」）。境界：時間がちょうど◯時間（分が 0。01 の `formatMinutes` の書き方のまま）、1時間未満、時刻が 0:00・9:05（時は0埋めなし・分は2桁）。期待する `time`・`detail` の文字と完全に一致する。今の `formatCandidate` の文字は変わらない（既存のテストのまま）
+  - U13-2 `formatNextAlarmParts`：設定なしは `null`。今日の時刻（`note` なし）、明日の時刻（日付）、スヌーズ（「（スヌーズ）」）、明日のスヌーズ（日付と「（スヌーズ）」）。日付の境目：今 23:59 でアラーム 0:00 は明日なので日付付き、今 0:00 でアラーム 23:59 は今日なので日付なし
+  - U13-3 `formatEntryParts`：読み込み中・読み取りの失敗は `value: null`、未設定は「未設定」、今日・明日・スヌーズ・明日のスヌーズの値。日付の境目（U13-2 と同じ：今 23:59・アラーム 0:00 は日付付き、今 0:00・アラーム 23:59 は日付なし）。`caption` はいつも「アラーム」
+
+### 中間（`tests/integration/`）
+- I12 タブと移動（`renderRouter` で実際の `src/app/` を読み込む。新規 `tests/integration/app/app-tabs.test.tsx`）
+  - I12-1 `/` を開くと一覧、`router.navigate('/chart')` でグラフ、`router.navigate('/alarm')` でアラームの画面が出る（URL と画面の文言）。`/` に戻ると一覧が出る
+  - I12-2 グラフの睡眠のある日のボタンを押すと `/sleep/<帰属日>` の詳細が出て、戻ると（`router.back()`）一覧（`/`）が出る
+  - I12-3 `/sleep/<帰属日>` から開いて戻ると一覧が出る（記録の Stack の最初の画面が一覧）
+  - （I12-1〜I12-4 は、ルートを移す前の今の作りでも通りうる。テストリストを作るときに、どの期待で Red になるか（タブのグループの `_layout.tsx` がないと `/chart` の Stack がない、など）を書き、Red にならないものは「移したあとも動きが変わらないことを守るテスト」と明記する）
+  - I12-4 一覧のアラームの入口を押すと `/alarm` に移り、もう一度 `/` から押しても戻る回数が増えない（`router.back()` 1回で一覧）
+  - I12-5 タブを行き来しても、グラフで選んだ期間（月・前の月）と、アラームの画面で選んだ就寝予定・起きたい時刻が残る（グラフ → 一覧 → グラフで見出しが同じ）
+  - I12-6 アラームのタブを離れて時計を進め（`jest.setSystemTime`）、アラームのタブに戻ると、今から寝るの候補の時刻が新しい今から計算したものになり、就寝予定の既定も新しい今になる
+  - I12-7 アラームのタブを離れている間に設定中のアラームが変わり（アラームのライブラリの偽物に予約を足す）、戻ると新しい時刻が出る。「記録」タブに戻ると、一覧の入口も新しい時刻になる。最初に開いたときの読み込みは、設定中のアラームも使う値も1回だけ（画面ができたときと `useFocusEffect` で2回読まない）
+  - I12-8 グラフのタブを離れている間に日付が変わり、戻ると新しい今日で描き直す（今週の見出し・未来の日が押せないこと）
+  - I12-9 一覧を開いて年をまたぐまで時計を進め（12月31日 → 1月1日）、記録タブに戻ると、行の日付が年付きの書き方に変わる
+  - I12-10 タブに戻ったときの設定中のアラームの読み直しが失敗すると（アラームのライブラリの偽物が失敗する）、アラームの画面は読み取りの失敗の文言と「再試行」を出し、前の時刻を出さない。一覧の入口は「アラーム」だけになる
+  - I12-11 就寝予定を選んでからタブを離れ、その時刻を過ぎてから戻ると、就寝予定が今に戻り、起床時刻を指定の候補が今から計算したものになる（03 の規則。きっかけがタブに戻ったとき）
+  - I12-12 タブに戻ったときの使う値の読み直しが失敗すると（テスト用DBを閉じる）、標準値と「睡眠の記録を読み込めなかったため、標準値を使っています」に切り替わり、前の値（本人の実績）を出さない
+  - I12-13 `/` で起動して時計を進め、初めてアラームのタブに移ると、移ったときの今から計算した候補が出る（起動時の今ではない）。設定中のアラームと使う値は、移ったときに1回だけ読む（起動時には読まない。アラームのライブラリの偽物の呼ばれた回数）
+  - I12-14 詳細の URL から開いて時計を日付が変わるまで進め、戻ると、一覧の行の日付が戻ったときの今日を基準にした書き方になる（一覧は戻ったときに初めて作られる）
+  - I12-15 詳細を開いて年をまたぐまで時計を進め、記録タブに戻ると、日付の見出しが年付きの書き方に変わる
+- I15 初めて開いたときに画面を作る部品（新規 `tests/integration/lib/mount-on-first-focus.test.tsx`。`renderRouter` で2つのタブのルートを作って確かめる）
+  - I15-1 まだ開いていないタブの子は描かれない（子の文字が出ず、子のフックも動かない）。初めてそのタブへ移ると描かれ、別のタブへ移っても子は残る（作り直さない：子の状態が残る）
+- I13 見た目の配色（新規 `tests/integration/lib/ui/use-app-theme.test.tsx`）
+  - I13-1 OS の設定がダークのとき `useAppTheme()` はダークの配色、ライトのときライトの配色を返し、設定が変わると描き直して新しい配色を返す（`useColorScheme` は OS から来る値なので差し替える）
+- I14 画面の値・共通の部品（I14-7 以外は既存のファイルに足す）
+  - I14-1 詳細：日付の見出しが 01 の `formatDate` の文字で出る（時刻を固定し、今年の日付は年なし・去年の日付は年付き）。内訳の行が今の文言のまま出て、横棒の区間（区間ごとの `testID` `sleep-record-stage-segment-<ステージ>`）が内訳の順・内訳の行と同じ数だけ出る。境界：ステージが1つだけ（100%）のとき1区間だけ。割合の合計が 100 にならない丸め（例：3つが 33.3% ずつで合計 99%）でも3区間出る。1分未満のステージは内訳の行にも横棒にも出ない。区間の長さ（分の比の `flex`）はスタイルなので確かめず、実機で見る（3.9）。ステージがなければ横棒は出ず「ステージ情報なし」
+  - I14-2 アラームの画面：候補のカードに時刻と説明が分けて出て、ボタンの名前（読み上げの文字）は今の「5:14 4サイクル（6時間14分後）」。設定中のアラームの時刻が出て、読み上げの文字は「次のアラーム …」。同じカードの「解除」は、役割 `button`・名前「解除」で取れて、押すと解除される（まとめた文字の要素に吸収されない）
+  - I14-3 一覧の入口：時刻（または「未設定」）が分けて出て、ボタンの名前は今の「アラーム …」。`testID` が `smart-alarm-entry`
+  - I14-4 推移の平均：3つのカードの読み上げの文字が「平均 …」「就寝 …」「起床 …」で、値が DB のデータどおり
+  - I14-5 グラフの描画の部品（`SleepRecordChartCanvas`。差し替えないアプリの部品）が受け取る棒・帯の色の props が、配色の `chartBar`・`chartBand` になる（ダークの設定ではダークの値）。確かめ方は 02 の I6-11 と同じく、描画された要素から Fiber をたどって部品の props を読む（`sleep-record-chart-screen.test.tsx` の `propsOf`）。`victory-native`・Skia の差し替え（何も描かない）は変えない。描画の部品の中で色が `Bar`・`Rect` に渡ることは、Jest では描かないため実機で見る（3.9）
+  - I14-6 一覧に「週・月の推移」ボタンが出ない（読み込み中・連携の案内あり・睡眠0件・行あり・一覧の読み取りの失敗のどれでも）
+  - I14-7 共通の部品：ボタンと押せるカードは、押すと `onPress` が呼ばれ、役割が `button`。`disabled` のときは押しても `onPress` が呼ばれず、読み上げの状態が `disabled`
+
+### E2E（`tests/e2e/`、Maestro。コンテナ内では実行しない。Android のみ）
+- E4（直し）：タブの「推移」を押してグラフを開き、日を押すと詳細が出る
+- E5・E6（直し）：入口を `id: smart-alarm-entry` で待って押す（`subflows/clear-alarm.yaml` を含む）。アラームの画面から一覧へは、タブの「記録」を押して戻る
+
+### テストの対象外
+- 色・角丸・余白・文字の大きさ・アイコンの絵：Jest では描いた見た目を確かめない（testing.md の「スタイルに依存しない」）。配色の値と見やすさは U12 で守り、見た目は 3.9 の実機の確認で目で見る
+- タブのラベル・アイコン・タブを押す操作：ネイティブのタブはラベルを文字ではなくネイティブの値で渡すため、Jest では押せない。タブの移動は `router.navigate` で確かめ（I12）、タブを押す操作は E2E（E4）と実機で確かめる
+- ヘッダーの見出しの文字：ネイティブの値で渡すため、実機で確かめる
+- 認可：アカウントがなく、端末の中の本人のデータだけを扱うため、認可のテストはない
+
+### テストのファイル
+- U12：`tests/unit/lib/ui/app-theme.test.ts`
+- U13：`tests/unit/features/smart-alarm/smart-alarm-format.service.test.ts`（既存に足す）
+- I12：`tests/integration/app/app-tabs.test.tsx`
+- I13：`tests/integration/lib/ui/use-app-theme.test.tsx`
+- I15：`tests/integration/lib/mount-on-first-focus.test.tsx`
+- I14-7：`tests/integration/lib/ui/app-button.test.tsx`（ボタン）・`tests/integration/lib/ui/app-card.test.tsx`（押せるカード）
+- I14-1・I14-6：01 の `sleep-record-detail-screen.test.tsx`・`sleep-record-list-screen.test.tsx`、I14-2・I14-3：03 の `smart-alarm-screen.test.tsx`・`smart-alarm-entry.test.tsx`、I14-4・I14-5：02 の `sleep-record-chart-screen.test.tsx`（既存に足す）
+- E4〜E6：`tests/e2e/chart-flow.yaml`・`alarm-flow.yaml`・`alarm-ring.yaml`・`subflows/clear-alarm.yaml`・`seed/README.md`（既存を直す）
+
+## 6. 実装順
+1. 設定：`npx expo install expo-symbols`。Jest で `SymbolView` が描けるか確かめ、描けなければ `tests/setup/` で差し替える（`NativeTabs` は描けると確かめ済みで差し替えない。もし描けなくなっていたら、作業を止めて人間に報告する）。全テストが通ったままであることを確かめる
+2. 配色：U12 → `src/lib/ui/app-theme.ts`、I13 → `use-app-theme.ts`
+3. ルートの置き場所とタブ：I12-1〜I12-5 → `src/lib/ui/app-tabs.tsx`・`app-stack.tsx`・`app-theme-provider.tsx`、`src/app/` の移動と各グループの `_layout.tsx`、`src/app/_layout.tsx`、`tests/integration/helpers/load-app.ts` の `warmUpApp`。I14-6 → 一覧の「週・月の推移」と `use-sleep-record-list.ts` の `openChart` を消し、既存のテストを 4 のとおり直す
+3a. タブに戻ったとき：I15-1・I12-13・I12-14 を書いて Red を確かめる → `src/lib/mount-on-first-focus.tsx` を作り、`src/app/` の各画面のルートファイルで包む（I15-1 が Green）→ I12-6・I12-7・I12-10・I12-11・I12-12・I12-13 → `src/features/smart-alarm/use-smart-alarm.ts`・`use-smart-alarm-entry.ts` → I12-8 → `src/features/sleep-record/use-sleep-record-chart.ts` → I12-9・I12-14 → `use-sleep-record-list.ts`（`'use no memo'` を足す）
+4. 共通の部品：I14-7 → `src/lib/ui/app-button.tsx`・`app-card.tsx`（操作のある部品だけ先に作る。`app-text.tsx`・`app-icon.tsx`・`app-notice.tsx` は、手順6で使う画面のテスト（I14-1〜I14-3）が Red になってから、その画面の手順の中で作る）
+5. 分けた文言：U13 → `smart-alarm-format.service.ts`
+6. 画面の見た目：記録（I14-3 → `smart-alarm-entry.tsx`・`use-smart-alarm-entry.ts` の `parts`、`sleep-record-list-screen.tsx`・`sleep-record-access-guide.tsx`）→ 詳細（I14-1・I12-15 → `use-sleep-record-detail.ts` の `dateLabel`・`breakdown`・戻ったときの描き直し、`sleep-record-stage-bar.tsx`・`sleep-record-detail-screen.tsx`）→ 推移（I14-4・I14-5 → `sleep-record-chart-screen.tsx`・`sleep-record-chart-canvas.tsx`）→ アラーム（I14-2 → `use-smart-alarm.ts` の `time`・`detail`・`nextParts`、`smart-alarm-screen.tsx`・`smart-alarm-time-input.tsx`）。画面ごとに既存のテストが通ったままであることを確かめる
+7. E2E：4 のとおりフローを直す（実行はエミュレータのある環境で行う）
+8. Expo Go（`npm run preview:go`）で人間が iPhone のライト・ダークの両方で見る（3.9）
+
+## 7. コミット前テスト実行
+- `npm test`（単体・中間）
+- `npm run lint`
+- `npx tsc --noEmit`
+- `npx drizzle-kit generate` を実行して、`drizzle/` に差分が出ないこと（DB は変えない）
+- `npx expo export --platform android` と `--platform ios` で本体の JS をまとめられること
+- E2E（`maestro test --include-tags=android tests/e2e`）は、エミュレータのある環境で、マージ前に実行できる環境があれば実行する。実行できなかった場合は PR 本文にその旨を書く
+
+## 8. スコープ外
+- アプリのアイコン・起動画面（スプラッシュ）の見た目
+- 独自の書体
+- アニメーション（画面の切り替えの既定の動き以外）
+- 配色をアプリの中で選ぶ設定（OS の設定に従うだけ）
+- タブの数を増やす・設定画面を作る
+- グラフの絵の描き方の変更（色以外。棒・帯の形・目盛りの位置は 02 のまま）
+- 読み上げの文字・案内やボタンの文言・出す条件の変更（01〜03 の設計書のまま。例外は 3.1 の「タブに戻ったとき」：就寝予定・起きたい時刻がタブを行き来しても残ること、戻ったときに読み直すこと）。見た目のために足すもの（タブのラベル「記録」「推移」「アラーム」、ヘッダーの見出し、詳細の日付の見出しと「昼寝」の見出し、平均のカードの小さな名前「平均睡眠」「就寝」「起床」（読み上げは今の「平均 …」のまま）、候補の説明の分けた文字「4サイクル・6時間14分後」、「次のアラーム」「アラーム」の小さな名前、就寝予定・起きたい時刻の行の名前「就寝予定」「起きたい時刻」）は 3.4・3.5 のとおり足す
+- iOS の E2E（01〜03 と同じく、iOS を確かめられる環境が決まるまで）
+- iPad・横向き
+
+## テストリスト
+<!-- tdd スキル手順1で記入する。1項目に「種別（単体/中間/E2E）・前提・操作・期待結果・対応する新規テストケース」 -->
+
+## レビュー記録
+<!-- ai-review スキルが合格時に1行ずつ追記する（例：- 2026-11-18 plan 合格（1ラウンド）） -->
+- 2026-11-30 plan 合格（5ラウンド。5ラウンド目の P1 2件を直したうえで人間の判断で合格。P2 は全部直した）
+
+## 修正履歴
+<!-- 既存機能の修正時に1行ずつ追記する（例：- 2026-12-01 ログイン失敗時のロック回数を5回に変更） -->
