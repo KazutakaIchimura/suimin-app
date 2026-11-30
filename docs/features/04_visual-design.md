@@ -38,7 +38,7 @@
   - アラームのタブ（`/alarm`）で `router.back()` すると、前に開いていたタブ（例：一覧 `/`）に戻る（タブの履歴で戻る。2026-11-30 に Jest で確かめた）。Android の端末の戻るボタンの動きは別で、3.9 の実機で確かめる
   - グラフの日を押すと（`router.push('/sleep/<帰属日>')`）、「記録」タブに切り替わって詳細が開く。戻ると「記録」の一覧に戻る（グラフには戻らない。人間が了承）
   - アラームの入口を押す・アプリを開いた理由（03 のスヌーズ）で `router.navigate('/alarm')` すると、「アラーム」タブに切り替わる。続けて呼んでも積み増さない
-  - 詳細の URL から開くと、詳細の下に一覧が入る（戻ると一覧）。「記録」の Stack の最初の画面を一覧にする（`unstable_settings` の `initialRouteName: 'index'`）
+  - 詳細の URL から開くと、詳細の下に一覧が入る（戻ると一覧）。「記録」の Stack の最初の画面を一覧にする（`unstable_settings` の `anchor: 'index'`（SDK 58 では `initialRouteName` は非推奨で、警告が出る））
 - 一覧の「週・月の推移」ボタンと、フックの `openChart` は消す（タブで移る）
 - タブを切り替えても、一度開いた各タブの画面は作り直さない（ネイティブのタブの動き）。グラフで選んだ期間などは、タブを行き来しても残る（2026-11-30、Jest で画面の状態が残ることを確かめた）
 
@@ -46,7 +46,8 @@
 - 01〜03 のフックは「画面を開く＝画面を作る」前提で、画面ができたときに読み直し、描画のときに「今」を取っている。タブでは画面が残るため、戻っても描き直されず、「今から寝る」の候補が前に開いた時刻のままになる。そこで、タブの画面に戻ったとき（expo-router の `useFocusEffect`。最初に開いたときも呼ばれる）の2回目以降（タブに戻ったとき）を、今の「画面を開いたとき」と同じに扱う（2026-11-30、ネイティブのタブで Jest でも戻るたびに呼ばれることを確かめた）
   - ネイティブのタブは、起動時にまだ開いていないタブの画面も作る。また、詳細の URL から開くと、下の一覧も先に作る（どちらも 2026-11-30 に Jest で確かめた。`/` で起動するとアラームの画面も作られ、フォーカスは移ったときに来る）。そのままでは「画面ができたとき」と「最初に開いたとき」がずれ、アラームの画面の読み込みが起動時に走り、候補は起動時の今のままになる
   - そこで、各画面の中身を「初めてフォーカスしたときに作り、そのあとは残す」部品（`src/lib/mount-on-first-focus.tsx` の `MountOnFirstFocus`。`useIsFocused` で初めて `true` になったら子を描き、以後は描いたままにする）で包む。`src/app/` の各画面のルートファイルが、features の画面の部品をこれで包んで描画する。これで「画面ができたとき＝初めて開いたとき」になり、01〜03 の「画面を開いたとき」の前提が保たれる（2026-11-30 に Jest で確かめた：どのタブも、詳細の URL から開いた下の一覧も、画面ができたのと同じときに最初のフォーカスが来る）
-  - 画面ができたときの読み込み（今の `useEffect`）は残し、`useFocusEffect` は最初の1回（画面ができたのと同じとき）を飛ばして、2回目以降だけ読み直す。最初に開いたときに2回読まないため。また、ルーターを通さずに画面の部品を描く既存の中間テスト（DB の読み取りの失敗を起こすもの）では `useFocusEffect` が呼ばれない（例外も出ない。2026-11-30 に Jest で確かめた）ので、最初の読み込みを `useFocusEffect` に移すと、それらのテストで読み込みが黙って起きなくなる
+  - 画面ができたときの読み込み（今の `useEffect`）は残し、タブに戻ったとき（初めて開いたあとにフォーカスを取り戻したとき）だけ読み直す。最初に開いたときに2回読まないため
+  - 戻った回数は、画面のルートを包む `MountOnFirstFocus` が `useIsFocused` で数え、React の context（`RefocusContext`）で子に渡す。各フックは `src/lib/use-refocus.ts` の `useRefocus(処理)` で、回数が増えたときに処理を呼ぶ（`useEffectEvent` で最新の処理を呼ぶ）。各フックで `useFocusEffect` を直接使わないのは、ルーターを通さずに画面の部品を描く既存の中間テスト（DB の読み取りの失敗を起こすもの）で `useNavigation` が「ナビゲーションが見つからない」例外を投げるため（2026-11-30 の実装で分かった。expo-router のテスト用の `render` の中では出ないが、素の RNTL の `render` では出る）。context なら、ルーターの外では既定の 0 のままで、何も呼ばない
   - 描き直しは、フックの中の「戻った回数」の状態を増やして起こす（`'use no memo'` のフックは描画のたびに「今」を取るので、描き直せば新しい今になる）
   - 前面に戻ったとき（`AppState` の `background` → `active`）の今の処理はそのまま残す（アプリを閉じずに別のアプリから戻ったとき用。タブに戻ったときとは別のきっかけで、両方で動く）
   - 03 `use-smart-alarm.ts`：戻ったときに、設定中のアラームを読み直し（`reloadNext`）、使う値を読み直し（読み直しのきっかけの回数を増やす）、描き直す（「今」を取り直すので、今から寝るの候補・就寝予定の既定が新しい時刻になる）
@@ -131,6 +132,7 @@
 - ヘッダー「アラーム」
 - 設定中のアラームのカード：小さな「次のアラーム」と、大きな時刻（`display`。今日でなければ日付、スヌーズなら「（スヌーズ）」を時刻の下に `caption`）。設定されていなければ「アラームは設定されていません」（`body`）。「解除」は `secondary` のボタン。読み上げの文字は今の「次のアラーム 6:58」
 - 操作の結果と案内（設定した・失敗した・許可がないなど）は案内のカード（失敗は `error`、それ以外は `info`）
+  - （impl レビューで追加）失敗かどうかは、03 の store（`smart-alarm.store.ts`）が結果を入れるときに `failed` として一緒に決め、フックが `resultKind`（`'error' | 'info'`）として返す。画面の部品は受け取った値を案内のカードへ渡すだけ。失敗（`error`）：予約の失敗（例外・`invalid`・許可の要求の例外）、予約のあとの取り消しの失敗、「その時刻は過ぎています」、許可がない・使えない端末（`blocked`。アラームは設定されていない）、解除の失敗、スヌーズの失敗（再試行のあり・なしとも）、「設定を開けませんでした」が足されたとき（成功の文言と並んでいても `error`）。許可がないときに「設定を開く」で設定が開けても、アラームは設定されていないので `error` のまま。失敗でない（`info`）：設定の成功（全画面の許可の案内が並ぶときも含む）、解除の成功、スヌーズの成功
 - 使う値の説明（「入眠 14分（標準値…）・1サイクル 90分…」）は、情報のアイコン（`info.circle`／`info`）と `caption` で出す
 - 「今から寝る」「起床時刻を指定」は節の見出し（`heading`）。候補はカード（押せるカード）：大きな時刻（`number`）と、その右に説明（`caption`。例「4サイクル・6時間14分後」「希望の時刻・8時間30分」）。読み上げの文字は今の「5:14 4サイクル（6時間14分後）」
 - 就寝予定・起きたい時刻の入力は、カードの中の行：左に名前（「就寝予定」「起きたい時刻」）、右に時刻（`number`、`primary`）。読み上げの文字は今の「就寝予定 23:34」。押すと今のまま OS の時刻ピッカー
@@ -144,6 +146,7 @@
   - 追加 `formatNextAlarmParts(next, now)`：`{ caption: '次のアラーム', time: '6:58', note: '11月30日（月）' | '（スヌーズ）' | '11月30日（月）（スヌーズ）' | null }`。設定なしは `null`。`formatNextAlarm` は今の文字のまま
   - 追加 `formatEntryParts(state, now)`：`{ caption: 'アラーム', value: '6:58' | '11月30日（月） 6:58' | '6:58（スヌーズ）' | '11月30日（月） 6:58（スヌーズ）' | '未設定' | null }`（読み込み中・失敗は `value: null`）。`formatEntry` は今の文字のまま
 - 03 `use-smart-alarm.ts`：候補のボタン（`CandidateButton`）に `time`・`detail` を足す（`label` は読み上げ用に残す）。`nextParts` を足す（`nextLabel` は読み上げ用に残す）
+  - （impl レビューで追加）`resultKind`（`'error' | 'info'`。3.4「アラーム」）と、結果のカードを出すか（`hasResult`）を足す。03 の store の結果（`OperationResult`）に `failed` を足す
 - 03 `use-smart-alarm-entry.ts`：`parts` を足す（`label` は読み上げ用に残す）
 - 01 `use-sleep-record-detail.ts`：`found` に `dateLabel`（01 の `formatDate`。今日は `@/lib/clock` の `now()` を描画のたびに取り、他のフックと同じく `'use no memo'` にする）を足す。`breakdown` を文字の配列から `{ stage, label, minutes }` の配列にする（`label` は今の文字「深い 1時間30分 20%」、`minutes` は 01 のサービスが返す分のまま）。横棒の長さは `minutes` の比にする
 - 01 `use-sleep-record-list.ts`：`openChart` を消す
@@ -160,15 +163,16 @@
 
 #### 共通の見た目（`src/lib/ui/`。新規）
 どの機能にも属さない見た目の基盤として `src/lib/` に置く（3.8、architecture.md の `src/lib/` の説明）。
-- `src/lib/ui/app-theme.ts`：ライト・ダークの配色（3.2 の表）と、OS の設定から配色を選ぶ純粋関数 `themeOf(scheme)`、ナビゲーションの色を作る純粋関数 `navigationThemeOf(theme)`。React に依存しない
+- `src/lib/ui/app-theme.ts`：ライト・ダークの配色（3.2 の表）と、OS の設定から配色を選ぶ純粋関数 `themeOf(scheme)`、ナビゲーションの色を作る純粋関数 `navigationThemeOf(theme, base)`（`base` は expo-router の `DefaultTheme`・`DarkTheme`。`app-theme-provider.tsx` が渡す）。React に依存しない
 - `src/lib/ui/use-app-theme.ts`：`useColorScheme()` を読み、`themeOf` の配色を返すフック
 - `src/lib/ui/app-theme-provider.tsx`：expo-router の `ThemeProvider` に `navigationThemeOf` の値を渡すだけ
 - `src/lib/ui/app-text.tsx`・`src/lib/ui/app-card.tsx`・`src/lib/ui/app-button.tsx`・`src/lib/ui/app-icon.tsx`・`src/lib/ui/app-notice.tsx`：3.3 の部品。表示と操作の受け付けだけ
 - `src/lib/ui/app-tabs.tsx`：タブ（`NativeTabs` と `NativeTabs.Trigger`）。タブの名前・ラベル・アイコンの名前は props で受け取って並べるだけ（ラベルなどの文字は `src/app/_layout.tsx` が渡す。`src/lib/ui/` に文言を置かないため）。色は配色から
 - `src/lib/ui/app-stack.tsx`：タブの中の Stack。受け取った画面の名前と見出し（`src/app/` の各グループの `_layout.tsx` が渡す）で `Stack.Screen` を並べるだけ
 
-#### 初めて開いたときに画面を作る部品（`src/lib/mount-on-first-focus.tsx`。新規）
-- 3.1 の `MountOnFirstFocus`。どの機能にも属さない画面の移動の基盤なので `src/lib/` に置く（見た目ではないので `src/lib/ui/` には置かない）
+#### 初めて開いたときに画面を作る部品（`src/lib/mount-on-first-focus.tsx`・`src/lib/use-refocus.ts`。新規）
+- `src/lib/use-refocus.ts`：3.1 の `useRefocus`。`RefocusContext` の回数が増えたとき（タブに戻ったとき）に処理を呼ぶ
+- 3.1 の `MountOnFirstFocus`（タブに戻った回数を `RefocusContext` で子に渡す）。どの機能にも属さない画面の移動の基盤なので `src/lib/` に置く（見た目ではないので `src/lib/ui/` には置かない）
 
 #### 起動時の DB の準備（`src/lib/migration-gate.tsx`）
 - 失敗の表示に `useAppTheme()` の `background`・`text` を使う（文言・ログは変えない）
@@ -176,7 +180,7 @@
 #### 画面ルート（`src/app/`）
 ルートのファイルは今と同じく部品を描画するだけ。各画面のルートファイル（`index.tsx`・`sleep/[date].tsx`・`chart.tsx`・`alarm.tsx`）は、features の画面の部品を `MountOnFirstFocus` で包んで描画する。
 - `src/app/_layout.tsx`：`MigrationGate`・同期・アプリを開いた理由の部品の中に `AppThemeProvider` と `AppTabs` を置き、3.1 のタブの名前・ラベル・アイコンの名前を渡す（今の `<Stack />` を置き換える）。値を渡して描画するだけで、処理は書かない
-- `src/app/(record)/_layout.tsx`（新規）：`AppStack`（`index`「睡眠の記録」・`sleep/[date]`「睡眠の詳細」）と `unstable_settings = { initialRouteName: 'index' }`
+- `src/app/(record)/_layout.tsx`（新規）：`AppStack`（`index`「睡眠の記録」・`sleep/[date]`「睡眠の詳細」）と `unstable_settings = { anchor: 'index' }`
 - `src/app/(record)/index.tsx`・`src/app/(record)/sleep/[date].tsx`：今の `index.tsx`・`sleep/[date].tsx` を移し、画面の部品を `MountOnFirstFocus` で包む
 - `src/app/(chart)/_layout.tsx`（新規）：`AppStack`（`chart`「睡眠の推移」）。`src/app/(chart)/chart.tsx`：今の `chart.tsx` を移す
 - `src/app/(alarm)/_layout.tsx`（新規）：`AppStack`（`alarm`「アラーム」）。`src/app/(alarm)/alarm.tsx`：今の `alarm.tsx` を移す
@@ -218,6 +222,7 @@
 - 3.2 の配色の値・3.3 の文字の大きさ・3.1 のアイコンの名前（実機で見て変えてよい）
 - 詳細のヘッダーは固定の「睡眠の詳細」にし、日付は画面の中に出す（ヘッダーに日付を出すと、画面ごとに見出しを作る処理が要るため）
 - ヘッダーの大きな見出し（iOS の large title）は使わない（タブの切り替えで見出しの高さが変わらないように。実機で見て変えてよい）
+- （実機の確認で追加、2026-11-30）ヘッダーは透けない形（`headerTransparent: false`、背景は `surface`）にする。iOS 26 では指定がないと Liquid Glass の透けたヘッダーになり、画面の中身がヘッダーの下から始まる。一覧の上の入口のカードと見出しが電波の表示に重なった（Expo Go・iPhone で人間が確認）。expo-router の Stack は、背景の指定がないときだけ透けたヘッダーにする（`useHeaderConfigProps` の `usesSystemBackground`）ため、明示して止める。ヘッダーの見た目はネイティブの値なので Jest では確かめず、実機で確かめる（3.9）
 - 推移の画面で選んだ期間は、タブを行き来しても残す（ネイティブのタブの既定の動き）
 - （2ラウンド目で追加、2026-11-30 人間が了承）アラームの画面で選んだ就寝予定・起きたい時刻も、タブを行き来しても残す（今は画面を開き直すと既定に戻る）。過ぎた就寝予定は 03 の規則で今に戻る
 - （2ラウンド目で追加）タブのラベル・ヘッダーの見出しの文字は `src/app/` のレイアウトから `src/lib/ui/` の部品へ渡し、`src/lib/ui/` に文言を置かない
@@ -245,7 +250,7 @@
 - E2E：3.6 の `chart-flow.yaml`・`alarm-flow.yaml`（入口を押すところと `assertVisible: 'アラーム.* ${output.time}'`）・`alarm-ring.yaml`（入口を押すところと `assertVisible: '次のアラーム .*（スヌーズ）'`）・`subflows/clear-alarm.yaml`（入口を待って押すところと `back`）・`alarm-flow.yaml` の `back`・`seed/README.md`
 - 01〜03 の中間テスト：ヘッダーの見出しの文字（今の `index` など）を確かめているテストはない（2026-11-30 に確認）
 - タブの画面が残ることの影響：`renderRouter` の中では、一度開いたタブの画面は隠れても描かれたまま残り、`getByText`・`getByRole` に当たる（2026-11-30 に Jest で確かめた。隠れた画面の文字も `includeHiddenElements` なしで当たる）。まだ開いていないタブは `MountOnFirstFocus` で作らないので当たらない。そのため、複数のタブを開く既存のテスト（一覧の入口からアラームの画面へ移って戻るもの、グラフから詳細へ移るもの（02 の T030）など）で、同じ文字・同じ名前のボタンが2つ以上になったら、画面ごとの `testID`（`sleep-record-list`・`sleep-record-chart-scroll` など既存のもの。なければ画面の部品の外枠に足す）を `within` で囲んで探すように直す。どのテストが当たるかは、手順3でルートを移したあとに全テストを走らせて洗い出す
-- ルーターを通さずに画面の部品を描く既存の中間テスト（`sleep-record-list-screen.test.tsx`・`sleep-record-detail-screen.test.tsx`・`sleep-record-chart-screen.test.tsx`・`smart-alarm-screen.test.tsx` の DB の読み取りの失敗を起こすもの）：画面ができたときの読み込みを残すので、そのまま通る見込み。`useFocusEffect` はルーターの外では呼ばれないだけで例外は出ない（2026-11-30 に確かめた）
+- ルーターを通さずに画面の部品を描く既存の中間テスト（`sleep-record-list-screen.test.tsx`・`sleep-record-detail-screen.test.tsx`・`sleep-record-chart-screen.test.tsx`・`smart-alarm-screen.test.tsx` の DB の読み取りの失敗を起こすもの）：画面ができたときの読み込みを残すので、そのまま通る見込み。ルーターの外では `useRefocus` は何も呼ばない（3.1。`useFocusEffect` を直接使うと例外になるので使わない）
 - `/alarm` から `router.back()` で `/` に戻る既存のテスト（`smart-alarm-entry.test.tsx` の T153、`smart-alarm-screen.test.tsx`、`use-smart-alarm-handoff.test.tsx`）：タブの履歴で `/` に戻ることを確かめたので、そのまま通る見込み
 - 「画面を閉じて開き直すと新しい値になる」前提の既存のテスト（`smart-alarm-screen.test.tsx` の T119）：タブでは画面を作り直さないが、戻ったときに読み直す（3.1）ので、期待はそのまま通る見込み。テストの名前と説明を「タブに戻る」に直す。通らなければ、作業を止めて 3.1 の読み直しの対象を見直す
 - `tests/integration/lib/migration-gate.test.tsx`：失敗の表示の文言は変えないので変わらない見込み
@@ -286,6 +291,7 @@
   - I13-1 OS の設定がダークのとき `useAppTheme()` はダークの配色、ライトのときライトの配色を返す。受け取る値が変わると、新しい値から配色を選び直す（`useColorScheme` は OS から来る値なので差し替える。OS の設定が変わったときに描き直すきっかけは React Native の `useColorScheme` が持つので、実機で確かめる（3.9））
 - I14 画面の値・共通の部品（I14-7 以外は既存のファイルに足す）
   - I14-1 詳細：日付の見出しが 01 の `formatDate` の文字で出る（時刻を固定し、今年の日付は年なし・去年の日付は年付き）。内訳の行が今の文言のまま出て、横棒の区間（区間ごとの `testID` `sleep-record-stage-segment-<ステージ>`）が内訳の順・内訳の行と同じ数だけ出る。境界：ステージが1つだけ（100%）のとき1区間だけ。割合の合計が 100 にならない丸め（例：3つが 33.3% ずつで合計 99%）でも3区間出る。1分未満のステージは内訳の行にも横棒にも出ない。区間の長さ（分の比の `flex`）はスタイルなので確かめず、実機で見る（3.9）。ステージがなければ横棒は出ず「ステージ情報なし」
+  - I14-8 （impl レビューで追加）アラームの画面の結果の案内のカードの種類が、失敗のとき `error`、それ以外のとき `info` になる（3.4「アラーム」の一覧のとおり）。結果がないときはカードを出さない。種類はアイコン（読み上げの対象外）でしか見えないため、`AppNotice` に `testID` を渡せるようにし（渡したときだけ、種類を後ろに付けた `<testID>-error`・`<testID>-info` を付ける）、アラームの画面の結果のカードにだけ `smart-alarm-result` を渡して確かめる（一覧の案内のカードは対象外で、他のタブの画面が残っていても当たらない）。アラームの画面の設定中のアラームの読み取りの失敗と、使う値の読み取りの失敗は、今のまま案内のカードにしない（文字の色だけ。03 のまま）ので、数に入らない
   - I14-2 アラームの画面：候補のカードに時刻と説明が分けて出て、ボタンの名前（読み上げの文字）は今の「5:14 4サイクル（6時間14分後）」。設定中のアラームの時刻が出て、読み上げの文字は「次のアラーム …」。同じカードの「解除」は、役割 `button`・名前「解除」で取れて、押すと解除される（まとめた文字の要素に吸収されない）
   - I14-3 一覧の入口：時刻（または「未設定」）が分けて出て、ボタンの名前は今の「アラーム …」。`testID` が `smart-alarm-entry`
   - I14-4 推移の平均：3つのカードの読み上げの文字が「平均 …」「就寝 …」「起床 …」で、値が DB のデータどおり
@@ -310,7 +316,7 @@
 - I13：`tests/integration/lib/ui/use-app-theme.test.tsx`
 - I15：`tests/integration/lib/mount-on-first-focus.test.tsx`
 - I14-7：`tests/integration/lib/ui/app-button.test.tsx`（ボタン）・`tests/integration/lib/ui/app-card.test.tsx`（押せるカード）
-- I14-1・I14-6：01 の `sleep-record-detail-screen.test.tsx`・`sleep-record-list-screen.test.tsx`、I14-2・I14-3：03 の `smart-alarm-screen.test.tsx`・`smart-alarm-entry.test.tsx`、I14-4・I14-5：02 の `sleep-record-chart-screen.test.tsx`（既存に足す）
+- I14-8：03 の `smart-alarm-screen.test.tsx`（設定・解除）・`use-smart-alarm-handoff.test.tsx`（スヌーズ）。I14-1・I14-6：01 の `sleep-record-detail-screen.test.tsx`・`sleep-record-list-screen.test.tsx`、I14-2・I14-3：03 の `smart-alarm-screen.test.tsx`・`smart-alarm-entry.test.tsx`、I14-4・I14-5：02 の `sleep-record-chart-screen.test.tsx`（既存に足す）
 - E4〜E6：`tests/e2e/chart-flow.yaml`・`alarm-flow.yaml`・`alarm-ring.yaml`・`subflows/clear-alarm.yaml`・`seed/README.md`（既存を直す）
 
 ## 6. 実装順
@@ -368,6 +374,7 @@
 | ID | 前提 | 操作 | 期待結果 | 対応 |
 | --- | --- | --- | --- | --- |
 | T001 | （テストを書く項目ではなく、設定を足したあとの確認）`npx expo install expo-symbols`。Jest で `SymbolView` を1つ描く使い捨てのテストで、描けるか（例外が出ないか）を確かめ、描けなければ `tests/setup/native-render-mocks.js` に何も描かない部品の差し替えを足す | `npm test`、`npx tsc --noEmit`、`npx expo export --platform android` | 01〜03 の全件が成功のまま（件数も変わらない）。型チェックとまとめが通る。差し替えたかどうかと理由を、この行の後ろに追記する | 手順1 |
+  - T001 の結果（2026-11-30）：`expo-symbols` ~58.0.5 を入れた。`SymbolView` は Jest で差し替えなしに描ける（ネイティブの要素 `ViewManagerAdapter_SymbolModule` として出る）ので、`tests/setup/` は変えない。全719件成功・Android のまとめ成功。型チェックは、画面確認モードの偽物（`tools/expo-go-preview/fake-health-connect.ts`）の main からある不具合で2件失敗していたため、chore（`chore/fix-preview-typecheck`）で直して main へ入れ、通るようになった
 
 ### 手順2 配色（単体）：`tests/unit/lib/ui/app-theme.test.ts`
 | ID | 前提 | 操作 | 期待結果 | 対応 |
@@ -376,8 +383,8 @@
 | T011 | なし | `themeOf('light')`・`themeOf(null)`・`themeOf(undefined)` | どれも 3.2 の表のライトの列の16の値と完全に一致する | U12-1 |
 | T012 | テストの中に WCAG の相対輝度とコントラスト比の計算（テスト用の補助関数）を置く | 補助関数で `#000000` と `#FFFFFF`、`#4F5BD5` と `#4F5BD5`、`#767676` と `#FFFFFF`、`#777777` と `#FFFFFF` を計算する | 21、1、4.54（小数2桁で）、4.48（小数2桁で）。中間の灰色で線形化の式の誤りも見つけ、4.5 の両側（4.54 は合格・4.48 は不合格）を確かめる | U12-2 |
 | T013 | T012 の補助関数 | ライト・ダークそれぞれで、`text`・`textMuted`・`primary`・`danger` と `background`・`surface`、`text`・`textMuted`・`primary` と `surfaceMuted`、`onPrimary` と `primary` の12組を計算する | ライト・ダーク合わせて24組すべて 4.5 以上（失敗したら、どの配色のどの組かが分かる名前で落ちる。`it.each`） | U12-2 |
-| T014 | なし | `navigationThemeOf(themeOf('light'))` | `dark` が `false`。`colors` は `primary` `#4F5BD5`・`background` `#F5F6FB`・`card` `#FFFFFF`・`text` `#1B1F3B`・`border` `#DDE1EE`・`notification` `#C62845`。`fonts` は expo-router の `DefaultTheme.fonts` と同じ | U12-3 |
-| T015 | なし | `navigationThemeOf(themeOf('dark'))` | `dark` が `true`。`colors` はダークの同じ6つの値。`fonts` は `DarkTheme.fonts` と同じ | U12-3 |
+| T014 | なし | `navigationThemeOf(themeOf('light'), DefaultTheme)`（元にするナビゲーションの配色は引数で渡す。`app-theme.ts` を React に依存させないため。呼ぶのは `app-theme-provider.tsx`） | `dark` が `false`。`colors` は `primary` `#4F5BD5`・`background` `#F5F6FB`・`card` `#FFFFFF`・`text` `#1B1F3B`・`border` `#DDE1EE`・`notification` `#C62845`。`fonts` は expo-router の `DefaultTheme.fonts` と同じ | U12-3 |
+| T015 | なし | `navigationThemeOf(themeOf('dark'), DarkTheme)` | `dark` が `true`。`colors` はダークの同じ6つの値。`fonts` は `DarkTheme.fonts` と同じ | U12-3 |
 
 ### 手順2 配色のフック（中間）：`tests/integration/lib/ui/use-app-theme.test.tsx`
 | ID | 前提 | 操作 | 期待結果 | 対応 |
@@ -385,6 +392,7 @@
 | T016 | `react-native` の `useColorScheme` を差し替え、`'dark'` を返す | `renderHook(useAppTheme)` | 返す配色が `themeOf('dark')` と完全に一致する（`toEqual`） | I13-1 |
 | T017 | 差し替えが `'light'` を返す | `renderHook(useAppTheme)` → 差し替えを `'dark'` に変えて `rerender` → `null` に変えて `rerender` | 返す配色が `themeOf('light')` → `themeOf('dark')` → `themeOf('light')` と完全に一致する（`toEqual`）。（OS の設定が変わったときに描き直すきっかけは React Native の `useColorScheme` に任せる。ここで確かめるのは、受け取った値から配色を選び直すこと） | I13-1 |
 | T018 | （テストを書く項目ではなく、変更後の確認）`src/lib/migration-gate.tsx` の失敗の表示に `useAppTheme()` の `background`・`text` を使う（手順2で行う） | `npm test -- tests/integration/lib/migration-gate.test.tsx` | 既存の項目が全件成功のまま（文言・ログは変えない） | 4 |
+  - T018 の結果（2026-11-30）：既存の3件が成功のまま
 
 ### 手順3 ルートの置き場所とタブ（中間）：`tests/integration/app/app-tabs.test.tsx`
 | ID | 前提 | 操作 | 期待結果 | 対応 |
@@ -397,6 +405,7 @@
 | T024 | シード C（10/30 の睡眠がある）、今は既定 | `/chart` で開く → 「月」→「前の月」→ `/` へ → `/chart` へ | 戻ったあとも見出しが「2026年10月」で、「月」が選択中（`accessibilityState.selected`）。（今の Stack では `/chart` を作り直して今週に戻るので Red） | I12-5 |
 | T025 | アラームの今は既定、標準値 | `/alarm` で開く → 就寝予定を `23:50`・起きたい時刻を `6:30` に選ぶ（`pickTime`）→ `/` へ → `/alarm` へ | 戻ったあとも「就寝予定 23:50」「起きたい時刻 6:30」のボタンが出る。（今の Stack では作り直して既定に戻るので Red） | I12-5 |
 | T027 | （テストを書く項目ではなく、ルートを移し既存のテストを 4 のとおり直したあとの確認） | `npm test` | 01〜03 の既存のテストが、4 に書いた直し（「週・月の推移」のテストを消す、`within` で囲む、テストの名前を「タブに戻る」に直す）だけで全件成功する。直したテストの一覧をこの行の後ろに追記する | 4 |
+  - T027 の結果（2026-11-30）：ルートを移すと、ネイティブのタブが起動時に全部のタブの画面を作るため、既存のテストが多数落ちた。手順3a の T030（`MountOnFirstFocus`）を先に作って各画面のルートを包み、そのうえで確かめた。また `unstable_settings.initialRouteName` は SDK 58 で非推奨の警告が出る（03 の「警告が出ない」テストが落ちた）ので `anchor` にした。直した既存のテスト：`sleep-record-list-screen.test.tsx` の 02 の T025・T026・T027・T047（「週・月の推移」のテスト）を 04 の T026 に置き換え、3.1 の表どおりのボタンのテストから「週・月の推移」を除く処理を消し、03 の T090 を「アラームの入口が案内のボタンより上」に、「header なしで描画」から「週・月の推移」の確かめを消した。`sleep-record-chart-screen.test.tsx` の 02 の T028 を、`router.navigate('/chart')` で移る形に直した。03 の T119（開き直すと新しい値）は手順3a の読み直しまで落ちる（想定どおり）。それ以外の全件は成功
 
 `tests/integration/features/sleep-record/sleep-record-list-screen.test.tsx`（既存に足す）
 | ID | 前提 | 操作 | 期待結果 | 対応 |
@@ -429,6 +438,7 @@
 | T041 | シード S、今は `2026-12-31T12:00` | `/sleep/2026-11-25` で開く → 時計を `2027-01-01T09:00` に進める → `router.back()` | URL `/` で、行の日付が「2026年11月25日（水）」（一覧は戻ったときに初めて作られ、その時の今日で書く） | I12-14 |
 | T047 | アラームの今は既定、DB は空（T032 と同じく偽物は空、`ready`） | `/alarm` で開く（標準値の文字）→ `/chart` へ → シード E を DB に入れる → `/alarm` へ | 使う値の文字がシード E のものになる（戻ったときに読み直した結果が出る）。今から寝るの候補は入眠 8分から計算したもの（`5:42` 4サイクル（6時間8分後）・`7:12` 5サイクル（7時間38分後）・`8:42` 6サイクル（9時間8分後）） | I12-7 |
 | T046 | （テストを書く項目ではなく、手順3a のあとの確認） | `npm test` | 01〜03 の既存のテスト（前面に戻ったときの処理、03 の T119、`use-smart-alarm-handoff`、ルーターを通さずに DB の読み取りの失敗を起こすもの）が全件成功する。直したテストの一覧をこの行の後ろに追記する | 4 |
+  - T046 の結果（2026-11-30）：全777件成功。03 の T119（開き直すと新しい値）も、タブに戻ったときの読み直しで通った。テストの名前は「開き直す」のままにした（直すのは手順6の見た目のときにまとめる）。最初は各フックで `useFocusEffect` を使ったが、ルーターを通さずに画面の部品を描く既存の5件が「ナビゲーションが見つからない」例外で落ちたため、`RefocusContext` で戻った回数を渡す形にした（3.1 を直した）。T035・T036 で設定中のアラームを読み上げの文字で探すため、`smart-alarm-screen.tsx` の設定中のアラームの文字に `accessibilityLabel` だけを先に付けた（見た目は手順6）。一覧のフックの `'use no memo'` は、外しても T040 は通る（今の作りでは Compiler が今日を覚えない）が、予防として残す
 
 ### 手順4 共通の部品（中間）：`tests/integration/lib/ui/app-button.test.tsx`・`tests/integration/lib/ui/app-card.test.tsx`
 | ID | 前提 | 操作 | 期待結果 | 対応 |
@@ -491,7 +501,11 @@
 | T096 | アラームの今は既定、標準値、アラームなし | `/alarm` で開く | 名前「5:48 4サイクル（6時間14分後）」のボタンの中に、文字「5:48」と「4サイクル・6時間14分後」が出る。名前「7:00 希望の時刻（7時間26分）」のボタンの中に「7:00」と「希望の時刻・7時間26分」が出る | I14-2 |
 | T097 | `2026-11-29T05:48` のアラームあり | `/alarm` で開く → 「解除」を押す | 読み上げの文字「次のアラーム 11月29日（日） 5:48」の要素があり、その要素の中（`within`）に「次のアラーム」「5:48」「11月29日（日）」が出る（候補にも「5:48」があるので、範囲を絞って探す）。「解除」は役割 `button`・名前「解除」で取れて、押すと「アラームは設定されていません」になる（偽物の予約が消える） | I14-2 |
 | T098 | `2026-11-29T05:48` のアラームあり（「解除」が出る） | `/alarm` で開く → `scheduleAlarmAsync` を保留（`deferred`）にして候補「7:18 5サイクル（7時間44分後）」を押す → 処理中に候補と「解除」を見る → 保留を解く | 処理中は候補のカード（`AppCard`。今から寝るの3つ `5:48`・`7:18`・`8:48` と起床時刻を指定の3つ `4:18`・`5:48`・`7:00`）と「解除」（`AppButton`）がすべて `toBeDisabled`。保留を解くとすべて `toBeEnabled` に戻る（03 の既存の `busy` の確かめを、部品を置き換えたあとも守る。今の作りでも通る回帰のテスト） | I14-7・4 |
+| T103 | （impl レビューで追加）アラームの今は既定（11/28 23:34）、標準値。各ケースは `it.each` で、03 の既存のテストと同じく毎回 `loadApp`・`cleanupApp` で偽物と store を作り直す（前のケースの結果を残さない）。置き場所は `smart-alarm-screen.test.tsx`。以下の「候補 5:48」は今から寝るの「5:48 4サイクル（6時間14分後）」のボタン | `/alarm` を開き、ケースごとの前提と操作をする | 結果のカード（`testID` `smart-alarm-result-error`・`smart-alarm-result-info` の合計）がちょうど1つあり、その種類と、カードの中（`within`）の文言が次のとおり。`error`：(a) `scheduleAlarmAsync` が例外 → 候補 5:48 →「アラームを設定できませんでした」、(b) store の `set` に `NaN`・`Infinity`（`invalid`。03 T148 の形、`it.each` の2行）→「アラームを設定できませんでした」、(c) `requestPermissionsAsync` が例外（03 T122。予約の失敗として扱う）→ 候補 5:48 →「アラームを設定できませんでした」、(d) アラーム A 7:18 があり `cancelAlarmAsync` が1回例外 → 候補 5:48 →「5:48 にアラームを設定しましたが、前のアラームを取り消せませんでした」、(e) 開いたあと、描き直さずに今を 11/29 5:48 に進めて（`jest.setSystemTime`。03 T120 の形）候補 5:48 →「その時刻は過ぎています」、(f) 許可が `denied`（`blocked` の代表。`notDetermined` などは 03 のサービスの単体テストで同じ `blocked` になることを確かめ済みなので、画面では1つにする）→ 候補 5:48 →「アラームの許可がありません。設定で許可してください」、(g) 許可が `unavailable`（「設定を開く」なし）→ 候補 5:48 →「この端末ではアラームを使えません」、(h) アラーム A 5:48・B 7:18 があり B の取り消しが例外 →「解除」→「アラームを解除できませんでした」、(f2) (f) のあと「設定を開く」を押し、`openAlarmSettingsAsync` が true → 同じ文言のまま `error`（アラームは設定されていないため。3.4）、(i) Android・全画面の許可なし・`openFullScreenIntentSettingsAsync` が例外／false（03 T109 の2つの経路、`it.each` の2行）→ 候補 5:48 →「設定を開く」→「5:48 にアラームを設定しました」「ロック中の画面にアラームを大きく出すには、設定で許可してください」「設定を開けませんでした」の3つ。`info`：(j) 候補 5:48 →「5:48 にアラームを設定しました」、(k) Android・全画面の許可なし → 候補 5:48 →「5:48 にアラームを設定しました」と「ロック中の画面にアラームを大きく出すには、設定で許可してください」、(k2) (k) のあと「設定を開く」を押し、`openFullScreenIntentSettingsAsync` が true → (k) と同じ2つの文言のまま `info`、(l) 候補 5:48 のあと「解除」→「アラームを解除しました」 | I14-8 |
+| T104 | （impl レビューで追加）T103 と同じ（(d2) だけは下のとおり） | (a) `/alarm` を開いただけ（何も操作しない）。(b) `scheduleAlarmAsync` が1回だけ例外 → 候補 5:48 を押す →（`error` を確かめる）→ もう一度候補 5:48 を押す。(c) 候補 5:48 を押す（成功）→（`info` を確かめる）→ `scheduleAlarmAsync` が1回だけ例外にして、候補「7:18 5サイクル（7時間44分後）」を押す。(d1) `getAlarmOccurrencesAsync` を毎回失敗にして `/alarm` を開く（03 T116 の形）。(d2) テスト用DBを閉じてから、アラームの画面の部品を直接描画する（03 T117 の形）→ 候補 5:48 を押す。(e) (b) の1回目のあと、`router.navigate('/')` で一覧へ移り、`router.navigate('/alarm')` で戻る | (a) 「アラームは設定されていません」と候補 5:48 が出たあとで、`smart-alarm-result-error`・`smart-alarm-result-info` のどちらもない。(b) 1回目のあとは `smart-alarm-result-error` だけがあり「アラームを設定できませんでした」、2回目のあとは `smart-alarm-result-info` だけがあり「5:48 にアラームを設定しました」（前の失敗の種類が残らない）。(c) 1回目のあとは `smart-alarm-result-info` だけがあり「5:48 にアラームを設定しました」、2回目のあとは `smart-alarm-result-error` だけがあり「アラームを設定できませんでした」。(d1) 「アラームの状態を読み込めませんでした」と「再試行」が出たあとで、どちらの testID もない（読み取りの失敗は結果のカードにしない）。(d2) 「睡眠の記録を読み込めなかったため、標準値を使っています」と候補 5:48 が出たあとで、どちらの testID もない。候補を押したあとは `smart-alarm-result-info` がちょうど1つで、中に「5:48 にアラームを設定しました」があり、「睡眠の記録を読み込めなかったため、標準値を使っています」は中にない。(e) 戻ったあとも `smart-alarm-result-error` がちょうど1つで、中に「アラームを設定できませんでした」（タブに戻ったときの読み直しで種類が変わらない） | I14-8 |
+| T105 | （impl レビューで追加）03 の `use-smart-alarm-handoff.test.tsx` の前提（アプリを開いた理由が `secondaryOpen`、今は 11/29 7:00:10、鳴っているアラーム A）。置き場所も同じファイル。起動すると一覧から `/alarm` へ移るが、確かめる testID はアラームの結果のカードだけに付くので一覧の案内には当たらない | アプリを読み込む（`app.open()`）。(a) 延期が例外で失敗（03 T134）→「再試行」を押し、延期が成功する。(b) 延期の結果が `resolvedWithoutNext`（03 T139）。(c) 延期は成功し、理由の消去が例外（03 T141）。(d) 延期の結果が `resolvedWithoutNext` で、理由の消去も例外（03 T144）。(e) 延期が例外で失敗 → 今を 11/29 7:10:10 に進めて「再試行」を押す（03 T140） | (a) 読み込んだあとは `smart-alarm-result-error` だけがあり、中に「スヌーズを設定できませんでした」と「再試行」。再試行のあとは `smart-alarm-result-info` だけがあり、中に「7:09 にもう一度鳴ります」。(b)・(d) `smart-alarm-result-error` だけがあり、中に「スヌーズを設定できませんでした」（「再試行」はない）。(c) `smart-alarm-result-info` だけがあり、中に「7:09 にもう一度鳴ります」（消去の失敗では `error` にしない）。(e) 再試行のあと、「スヌーズを設定できませんでした」と「再試行」が消え、延期の呼び出しは1回のまま、理由が消えている（03 T140 のとおり処理が終わった）ことを確かめてから、`smart-alarm-result-error`・`smart-alarm-result-info` のどちらもない（結果が消えたらカードも消える） | I14-8 |
 | T099 | （テストを書く項目ではなく、手順6 のあとの確認） | `npm test` | 01〜03 の既存のテストが、4 の直し（平均と「次のアラーム …」を `getByLabelText` で探す、`within` で囲む）だけで全件成功する。直したテストの一覧をこの行の後ろに追記する | 4 |
+  - T098・T099 の結果（2026-11-30）：T098 は 03 の既存のテスト（「%sの処理中は、全部の候補と『解除』が押せない」。候補6つと「解除」が処理中は押せず、終われば押せる）がそのまま同じことを確かめるので、重複して書かず、そのテストに 04 の T098 の印を付けた（部品を置き換えたあとも通る）。全822件成功。直した既存のテスト：「次のアラーム …」を探す14か所と `SNOOZED_NEXT`（`smart-alarm-screen.test.tsx`・`use-smart-alarm-handoff.test.tsx`）を `ByLabelText` に、平均の `expectAverage` と「平均が出ない」の2か所（`sleep-record-chart-screen.test.tsx`）を `ByLabelText` に、03 の T091（入口が「読み込み中」より上）を小さな名前「アラーム」の位置で比べる形に。詳細の横棒の区間は読み上げの対象から外しているので、T084〜T090 は `includeHiddenElements: true` で探す
 
 ### 手順7 E2E（Maestro、Android）：`tests/e2e/`
 | ID | 前提 | 操作 | 期待結果 | 対応 |
@@ -504,6 +518,7 @@
 <!-- ai-review スキルが合格時に1行ずつ追記する（例：- 2026-11-18 plan 合格（1ラウンド）） -->
 - 2026-11-30 plan 合格（5ラウンド。5ラウンド目の P1 2件を直したうえで人間の判断で合格。P2 は全部直した）
 - 2026-11-30 test 合格（4ラウンド。4ラウンド目の P1 3件・P2 8件を直したうえで人間の判断で合格。I13-1 の描き直しのきっかけは React Native に任せ実機で確かめる、と設計書を直した）
+- 2026-11-30 test 合格（impl レビューの P0 で追加した T103〜T105・I14-8。4ラウンド、P1 5→4→1→2。4ラウンド目の P1 2件と P2 2件を直したうえで人間の判断で合格。P2 の AppNotice 単体の testID の項目・スヌーズの再試行の再失敗・前面復帰でのスヌーズ成功は TODO）
 
 ## 修正履歴
 <!-- 既存機能の修正時に1行ずつ追記する（例：- 2026-12-01 ログイン失敗時のロック回数を5回に変更） -->
