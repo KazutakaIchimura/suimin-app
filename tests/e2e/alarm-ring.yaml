@@ -17,7 +17,9 @@ onFlowComplete:
   - runFlow: subflows/clear-alarm.yaml
   - runFlow: subflows/restore.yaml
 ---
-- tapOn: アラーム 未設定
+# 一覧の入口を id で押す（タブ・ヘッダーの「アラーム」に当たらないように。04 の 3.6）
+- tapOn:
+    id: smart-alarm-entry
 - runFlow: subflows/set-ring-in-two-minutes.yaml
 # 鳴るまで待つ（分の切り替わり直前に入れると最大3分近くかかる）
 - extendedWaitUntil:
@@ -28,7 +30,12 @@ onFlowComplete:
 # 落ちたら設計書 3.6（鳴ったあとの予定の phase）の確かめの結果として扱い、止めて相談する
 - launchApp:
     stopApp: true
-- tapOn: 'アラーム.*'
+- extendedWaitUntil:
+    visible:
+      id: smart-alarm-entry
+    timeout: 60000
+- tapOn:
+    id: smart-alarm-entry
 - extendedWaitUntil:
     visible: アラームは設定されていません
     timeout: 30000

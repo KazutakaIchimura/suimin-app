@@ -242,3 +242,142 @@ it('ready で DB にシード S があれば、待ったあとは S の詳細が
   expect(app.screen.queryByText('読み込み中')).toBeNull();
   expect(app.screen.queryByText('この日の睡眠データはありません')).toBeNull();
 });
+
+// ---- 04 詳細の見た目（設計書 docs/features/04_visual-design.md のテストリスト 手順6、I14-1・I12-15）----
+/**
+ * 横棒の区間の testID を、並んでいる順に。横棒は読み上げの対象から外している（内訳の行の文言で伝える。04 の 3.4）ので、
+ * 読み上げから隠れた要素も含めて探す
+ */
+const segments = (app: LoadedApp) =>
+  app.screen
+    .queryAllByTestId(/^sleep-record-stage-segment-/, { includeHiddenElements: true })
+    .map((node) => node.props.testID as string);
+
+/** 内訳の行の文字を、並んでいる順に */
+const breakdownRows = (app: LoadedApp) =>
+  app.screen
+    .queryAllByTestId('sleep-record-breakdown-row')
+    .map((row) => app.rntl.within(row).getByText(/%$/).props.children as string);
+
+// T085
+it('日付の見出しと、内訳の行・横棒の区間がステージの順に出る', async () => {
+  const app = loadApp();
+  await openWithS(app);
+
+  expect(await app.screen.findByText('11月25日（水）')).toBeOnTheScreen();
+  expect(breakdownRows(app)).toEqual([
+    '深い 1時間30分 20%',
+    '浅い 4時間40分 62%',
+    'REM 1時間2分 14%',
+    '覚醒 20分 4%',
+  ]);
+  expect(segments(app)).toEqual([
+    'sleep-record-stage-segment-deep',
+    'sleep-record-stage-segment-light',
+    'sleep-record-stage-segment-rem',
+    'sleep-record-stage-segment-awake',
+  ]);
+});
+
+// T086
+it('今年でない日の見出しは年付き', async () => {
+  jest.setSystemTime(new Date('2027-01-10T12:00:00+09:00'));
+  const app = loadApp();
+  await openWithS(app);
+
+  expect(await app.screen.findByText('2026年11月25日（水）')).toBeOnTheScreen();
+});
+
+// T087
+it('ステージが1つだけ（100%）なら、内訳の行も区間も1つだけ', async () => {
+  const app = loadApp();
+  await openWithS(app, '/sleep/2026-11-24');
+
+  expect(await app.screen.findByText('浅い 7時間0分 100%')).toBeOnTheScreen();
+  expect(breakdownRows(app)).toEqual(['浅い 7時間0分 100%']);
+  expect(segments(app)).toEqual(['sleep-record-stage-segment-light']);
+});
+
+// T084
+it('不明のステージは最後に並ぶ', async () => {
+  const app = loadApp();
+  seedSession('unknown', '2026-11-24T23:00', '2026-11-25', 90, true, [
+    ['deep', 60 * MIN],
+    ['unspecified', 30 * MIN],
+  ]);
+
+  await app.open('/sleep/2026-11-25');
+
+  expect(await app.screen.findByText('深い 1時間0分 67%')).toBeOnTheScreen();
+  expect(breakdownRows(app)).toEqual(['深い 1時間0分 67%', '不明 30分 33%']);
+  expect(segments(app)).toEqual([
+    'sleep-record-stage-segment-deep',
+    'sleep-record-stage-segment-unspecified',
+  ]);
+});
+
+// T088
+it('割合の合計が 100 にならない丸め（33%×3）でも、区間は3つ', async () => {
+  const app = loadApp();
+  seedSession('thirds', '2026-11-24T23:00', '2026-11-25', 300, true, [
+    ['deep', 100 * MIN],
+    ['light', 100 * MIN],
+    ['rem', 100 * MIN],
+  ]);
+
+  await app.open('/sleep/2026-11-25');
+
+  expect(await app.screen.findByText('深い 1時間40分 33%')).toBeOnTheScreen();
+  expect(breakdownRows(app)).toEqual([
+    '深い 1時間40分 33%',
+    '浅い 1時間40分 33%',
+    'REM 1時間40分 33%',
+  ]);
+  expect(segments(app)).toEqual([
+    'sleep-record-stage-segment-deep',
+    'sleep-record-stage-segment-light',
+    'sleep-record-stage-segment-rem',
+  ]);
+});
+
+// T089
+it('1分未満のステージは、内訳の行にも区間にも出ない', async () => {
+  const app = loadApp();
+  seedSession('short-awake', '2026-11-24T23:00', '2026-11-25', 420, true, [
+    ['light', 420 * MIN],
+    ['awake', 30 * 1000],
+  ]);
+
+  await app.open('/sleep/2026-11-25');
+
+  expect(await app.screen.findByText('浅い 7時間0分 100%')).toBeOnTheScreen();
+  expect(breakdownRows(app)).toEqual(['浅い 7時間0分 100%']);
+  expect(segments(app)).toEqual(['sleep-record-stage-segment-light']);
+});
+
+// T090（今の作りでも通る。区間を足したあとにステージなしで区間を出さないことを守る回帰のテスト）
+it('ステージなしの主睡眠は「ステージ情報なし」で、区間を出さない', async () => {
+  const app = loadApp();
+  seedSession('plain', '2026-11-24T23:00', '2026-11-25', 420, false, [['unspecified', 420 * MIN]]);
+
+  await app.open('/sleep/2026-11-25');
+
+  expect(await app.screen.findByText('ステージ情報なし')).toBeOnTheScreen();
+  expect(segments(app)).toEqual([]);
+});
+
+// T091
+it('詳細を開いて年をまたぎ、別のタブから戻ると、見出しが年付きになる', async () => {
+  jest.setSystemTime(new Date('2026-12-31T12:00:00+09:00'));
+  const app = loadApp();
+  await openWithS(app);
+  expect(await app.screen.findByText('11月25日（水）')).toBeOnTheScreen();
+  const { router } = require('expo-router') as typeof import('expo-router');
+  await app.rntl.act(async () => router.navigate('/chart'));
+  jest.setSystemTime(new Date('2027-01-01T09:00:00+09:00'));
+
+  await app.rntl.act(async () => router.back());
+
+  expect(app.screen).toHavePathname('/sleep/2026-11-25');
+  expect(await app.screen.findByText('2026年11月25日（水）')).toBeOnTheScreen();
+});

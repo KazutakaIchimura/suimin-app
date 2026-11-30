@@ -1,23 +1,29 @@
-// 一覧画面（設計書 3.1・3.4）。案内・同期エラー・読み取りエラー・日ごとの行（タップで詳細へ）・下に引いて更新。
+// 一覧画面（設計書 3.1・3.4、04 の 3.4「記録」）。案内・同期エラー・読み取りエラー・日ごとの行（タップで詳細へ）・下に引いて更新。
 // 一覧の上に、外から渡す部品（`header`。03 のスマートアラームの入口）を置く。中身は知らない（他機能の部品を import しない）
 import type { ReactNode } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { SleepRecordAccessGuide } from '@/features/sleep-record/sleep-record-access-guide';
 import { useSleepRecordList } from '@/features/sleep-record/use-sleep-record-list';
+import { AppButton } from '@/lib/ui/app-button';
+import { AppCard } from '@/lib/ui/app-card';
+import { AppNotice } from '@/lib/ui/app-notice';
+import { AppText } from '@/lib/ui/app-text';
+import { useAppTheme } from '@/lib/ui/use-app-theme';
 
 export function SleepRecordListScreen({ header }: { header?: ReactNode }) {
-  const { state, refreshing, onRefresh, onAction, retryRead, openChart, openDay } =
-    useSleepRecordList();
+  const { state, refreshing, onRefresh, onAction, retryRead, openDay } = useSleepRecordList();
+  const { colors } = useAppTheme();
 
   // 外から渡す部品は一覧の外の上に置き、「読み込み中」の間も出す（03 の 3.3）。
   // 一覧の中に置くと、「読み込み中」から一覧に切り替わるときに作り直されるため
   return (
-    <View style={styles.fill}>
+    <View style={[styles.fill, { backgroundColor: colors.background }]}>
       {header}
       {state.kind === 'loading' ? (
         <View style={styles.center}>
-          <Text>読み込み中</Text>
+          <ActivityIndicator color={colors.primary} />
+          <AppText variant="caption">読み込み中</AppText>
         </View>
       ) : (
         <SleepRecordList
@@ -26,7 +32,6 @@ export function SleepRecordListScreen({ header }: { header?: ReactNode }) {
           onRefresh={onRefresh}
           onAction={onAction}
           retryRead={retryRead}
-          openChart={openChart}
           openDay={openDay}
         />
       )}
@@ -45,61 +50,56 @@ function SleepRecordList({
   onRefresh,
   onAction,
   retryRead,
-  openChart,
   openDay,
 }: ListProps) {
+  const { colors } = useAppTheme();
   return (
     <FlatList
       testID="sleep-record-list"
       data={state.rows ?? []}
       keyExtractor={(row) => row.wakeDate}
+      contentContainerStyle={styles.content}
       refreshControl={
         <RefreshControl
           testID="sleep-record-refresh"
           refreshing={refreshing}
           onRefresh={onRefresh}
+          tintColor={colors.primary}
         />
       }
       ListHeaderComponent={
-        <View>
-          {/* 週・月の推移（02）。一覧を表示しているときだけ出す（読み取りに失敗したときは出さない） */}
-          {state.rows !== null && (
-            <Pressable accessibilityRole="button" onPress={openChart} style={styles.message}>
-              <Text>週・月の推移</Text>
-            </Pressable>
-          )}
+        <View style={styles.header}>
           <SleepRecordAccessGuide
             guides={state.guides}
             requesting={state.requesting}
             onAction={onAction}
           />
           {state.errors.map((message) => (
-            <Text key={message} style={styles.message}>
-              {message}
-            </Text>
+            <AppNotice key={message} kind="error">
+              <AppText>{message}</AppText>
+            </AppNotice>
           ))}
           {state.rows === null && (
-            <View style={styles.message}>
-              <Text>睡眠データを読み込めませんでした</Text>
-              <Pressable accessibilityRole="button" onPress={retryRead}>
-                <Text>再試行</Text>
-              </Pressable>
-            </View>
+            <AppNotice kind="error">
+              <AppText>睡眠データを読み込めませんでした</AppText>
+              <AppButton label="再試行" onPress={retryRead} />
+            </AppNotice>
           )}
         </View>
       }
       renderItem={({ item }) => (
-        <Pressable
-          testID="sleep-record-row"
-          accessibilityRole="button"
-          onPress={() => openDay(item.wakeDate)}
-          style={styles.row}
-        >
-          <Text>{item.dateLabel}</Text>
-          <Text>{item.totalLabel}</Text>
-          <Text>{item.timeLabel}</Text>
-          {item.napLabel !== null && <Text>{item.napLabel}</Text>}
-        </Pressable>
+        <AppCard testID="sleep-record-row" onPress={() => openDay(item.wakeDate)}>
+          <AppText variant="caption">{item.dateLabel}</AppText>
+          <AppText variant="number">{item.totalLabel}</AppText>
+          <AppText variant="caption">{item.timeLabel}</AppText>
+          {item.napLabel !== null && (
+            <View style={[styles.chip, { backgroundColor: colors.surfaceMuted }]}>
+              <AppText variant="caption" color="text">
+                {item.napLabel}
+              </AppText>
+            </View>
+          )}
+        </AppCard>
       )}
     />
   );
@@ -107,7 +107,8 @@ function SleepRecordList({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  message: { padding: 16, gap: 8 },
-  row: { padding: 16, gap: 4 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  content: { padding: 16, gap: 12 },
+  header: { gap: 12 },
+  chip: { alignSelf: 'flex-start', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
 });

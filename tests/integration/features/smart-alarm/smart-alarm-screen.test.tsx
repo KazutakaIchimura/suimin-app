@@ -108,7 +108,7 @@ it('今から寝るの候補を押すと予約され、設定の文言と次の�
   await app.rntl.fireEvent.press(button(app, NOW_548));
 
   expect(await app.screen.findByText('5:48 にアラームを設定しました')).toBeOnTheScreen();
-  expect(await app.screen.findByText('次のアラーム 11月29日（日） 5:48')).toBeOnTheScreen();
+  expect(await app.screen.findByLabelText('次のアラーム 11月29日（日） 5:48')).toBeOnTheScreen();
   expect(button(app, '解除')).toBeOnTheScreen();
   expect(scheduledTimes(app)).toEqual([jst('2026-11-29T05:48')]);
 
@@ -219,7 +219,7 @@ it('設定があるときに別の候補を押すと、前のものが取り消�
 
   await app.rntl.fireEvent.press(button(app, NOW_718));
 
-  expect(await app.screen.findByText('次のアラーム 11月29日（日） 7:18')).toBeOnTheScreen();
+  expect(await app.screen.findByLabelText('次のアラーム 11月29日（日） 7:18')).toBeOnTheScreen();
   expect(scheduledTimes(app)).toEqual([jst('2026-11-29T07:18')]);
 });
 
@@ -330,7 +330,7 @@ it('予約が失敗すると「アラームを設定できませんでした」�
   await app.rntl.fireEvent.press(button(app, NOW_548));
 
   expect(await app.screen.findByText('アラームを設定できませんでした')).toBeOnTheScreen();
-  expect(await app.screen.findByText('次のアラーム 11月29日（日） 6:00')).toBeOnTheScreen();
+  expect(await app.screen.findByLabelText('次のアラーム 11月29日（日） 6:00')).toBeOnTheScreen();
 });
 
 // T113
@@ -339,7 +339,7 @@ it('予約のあとの取り消しが失敗すると、その文言と、読み�
   app.alarm.seedAlarm('A', jst('2026-11-29T07:18'));
   app.alarm.alarmMock().cancelAlarmAsync.mockRejectedValueOnce(new Error('native failure'));
   await openAlarm(app);
-  expect(await app.screen.findByText('次のアラーム 11月29日（日） 7:18')).toBeOnTheScreen();
+  expect(await app.screen.findByLabelText('次のアラーム 11月29日（日） 7:18')).toBeOnTheScreen();
 
   await app.rntl.fireEvent.press(button(app, NOW_548));
 
@@ -348,7 +348,7 @@ it('予約のあとの取り消しが失敗すると、その文言と、読み�
       '5:48 にアラームを設定しましたが、前のアラームを取り消せませんでした',
     ),
   ).toBeOnTheScreen();
-  expect(await app.screen.findByText('次のアラーム 11月29日（日） 5:48')).toBeOnTheScreen();
+  expect(await app.screen.findByLabelText('次のアラーム 11月29日（日） 5:48')).toBeOnTheScreen();
 });
 
 // T114
@@ -367,11 +367,12 @@ it('解除が途中で失敗すると「アラームを解除できませんで�
   await app.rntl.fireEvent.press(await app.screen.findByRole('button', { name: '解除' }));
 
   expect(await app.screen.findByText('アラームを解除できませんでした')).toBeOnTheScreen();
-  expect(await app.screen.findByText('次のアラーム 11月29日（日） 7:18')).toBeOnTheScreen();
+  expect(await app.screen.findByLabelText('次のアラーム 11月29日（日） 7:18')).toBeOnTheScreen();
   expect(scheduledTimes(app)).toEqual([jst('2026-11-29T07:18')]);
 });
 
 // T115
+// 04 の T098：候補を AppCard、「解除」を AppButton に置き換えたあとも、処理中は全部押せず、終われば押せる（このテストのまま守る）
 it.each([
   ['予約', 'scheduleAlarmAsync', NOW_718],
   ['取り消し', 'cancelAlarmAsync', '解除'],
@@ -448,7 +449,7 @@ it.each([
   const app = loadApp();
   if (first === 'cancel') app.alarm.seedAlarm('A', jst('2026-11-29T06:00'));
   await app.open('/alarm');
-  await app.screen.findByText(/次のアラーム|アラームは設定されていません/);
+  await app.screen.findByLabelText(/次のアラーム|アラームは設定されていません/);
   const mock = app.alarm.alarmMock();
   const held = holdNext(
     first === 'set' ? mock.requestPermissionsAsync : mock.getScheduledAlarmsAsync,
@@ -539,8 +540,8 @@ it('画面を開いたまま睡眠が増えても再描画だけでは変わら�
   expect(await app.screen.findByText(SEED_E_PARAMS)).toBeOnTheScreen();
 });
 
-// T119
-it('画面を閉じて開き直すと、新しい値になる', async () => {
+// T119（04 でタブになったため「タブに戻る」に直した。router.back() で前のタブ（一覧）に戻り、入口を押してアラームのタブに戻る）
+it('アラームのタブから離れて戻ると、新しい値になる', async () => {
   const app = loadApp();
   await openAlarm(app);
 
@@ -646,3 +647,376 @@ it('設定中のアラームを読み込んでいる間は、その欄に何も�
   await app.rntl.act(async () => reading.resolve([]));
   expect(await app.screen.findByText(NOT_SET)).toBeOnTheScreen();
 });
+
+// ---- 04 アラームの画面の見た目（設計書 docs/features/04_visual-design.md のテストリスト 手順6、I14-2）----
+// T096
+it('候補のカードに時刻と説明が分かれて出て、ボタンの名前は今の1本の文字', async () => {
+  const app = loadApp();
+  await openAlarm(app);
+
+  const now548 = button(app, NOW_548);
+  expect(app.rntl.within(now548).getByText('5:48')).toBeOnTheScreen();
+  expect(app.rntl.within(now548).getByText('4サイクル・6時間14分後')).toBeOnTheScreen();
+  const desired = button(app, '7:00 希望の時刻（7時間26分）');
+  expect(app.rntl.within(desired).getByText('7:00')).toBeOnTheScreen();
+  expect(app.rntl.within(desired).getByText('希望の時刻・7時間26分')).toBeOnTheScreen();
+});
+
+// T097
+it('設定中のアラームは1つの読み上げの要素で、中に分けた文字が出る。「解除」は別のボタンで押せる', async () => {
+  const app = loadApp();
+  app.alarm.seedAlarm('A', jst('2026-11-29T05:48'));
+  await openAlarm(app);
+
+  const next = await app.screen.findByLabelText('次のアラーム 11月29日（日） 5:48');
+  for (const text of ['次のアラーム', '5:48', '11月29日（日）']) {
+    expect(app.rntl.within(next).getByText(text)).toBeOnTheScreen();
+  }
+  const cancel = app.screen.getByRole('button', { name: '解除' });
+  await app.rntl.fireEvent.press(cancel);
+
+  expect(await app.screen.findByText(NOT_SET)).toBeOnTheScreen();
+  expect(app.alarm.fakeAlarmState().scheduled).toEqual([]);
+});
+
+// ---- 04 の I14-8：結果の案内のカードの種類（失敗は error、それ以外は info。結果がなければカードなし） ----
+
+const RESULT_ERROR = 'smart-alarm-result-error';
+const RESULT_INFO = 'smart-alarm-result-info';
+
+/** 結果のカードがちょうど1つで、その種類が `kind` であり、中に `texts` が出ていることを確かめる */
+function expectResult(app: LoadedApp, kind: 'error' | 'info', texts: string[]) {
+  const errors = app.screen.queryAllByTestId(RESULT_ERROR);
+  const infos = app.screen.queryAllByTestId(RESULT_INFO);
+  expect(errors.length + infos.length).toBe(1);
+  const card = kind === 'error' ? errors[0] : infos[0];
+  expect(card).toBeDefined();
+  for (const text of texts) expect(app.rntl.within(card).getByText(text)).toBeOnTheScreen();
+}
+
+/** 結果のカードがどちらもない */
+function expectNoResult(app: LoadedApp) {
+  expect(app.screen.queryAllByTestId(RESULT_ERROR)).toHaveLength(0);
+  expect(app.screen.queryAllByTestId(RESULT_INFO)).toHaveLength(0);
+}
+
+const SET_548 = '5:48 にアラームを設定しました';
+const FULL_SCREEN_GUIDE = 'ロック中の画面にアラームを大きく出すには、設定で許可してください';
+const SCHEDULE_FAILED = 'アラームを設定できませんでした';
+
+/** 全画面の許可がない Android にする */
+const noFullScreen = (app: LoadedApp) =>
+  Object.assign(app.alarm.fakeAlarmState().permission, {
+    platform: 'android',
+    canUseFullScreenIntent: false,
+  });
+
+type ResultCase = {
+  arrange?: (app: LoadedApp) => void;
+  act: (app: LoadedApp) => Promise<void>;
+  kind: 'error' | 'info';
+  texts: string[];
+};
+
+const pressNow548 = async (app: LoadedApp) => {
+  await app.rntl.fireEvent.press(button(app, NOW_548));
+};
+
+// T103
+it.each<[string, ResultCase]>([
+  [
+    '(a) 予約が例外',
+    {
+      arrange: (app) =>
+        app.alarm.alarmMock().scheduleAlarmAsync.mockRejectedValueOnce(new Error('native failure')),
+      act: pressNow548,
+      kind: 'error',
+      texts: [SCHEDULE_FAILED],
+    },
+  ],
+  ...([Number.NaN, Infinity] as const).map(
+    (at) =>
+      [
+        `(b) store の設定に ${at}（invalid）`,
+        {
+          act: async (app: LoadedApp) => {
+            await app.rntl.act(async () => storeOf().getState().set(at));
+          },
+          kind: 'error',
+          texts: [SCHEDULE_FAILED],
+        },
+      ] as [string, ResultCase],
+  ),
+  [
+    '(c) 許可の要求が例外',
+    {
+      arrange: (app) =>
+        app.alarm
+          .alarmMock()
+          .requestPermissionsAsync.mockRejectedValueOnce(new Error('native failure')),
+      act: pressNow548,
+      kind: 'error',
+      texts: [SCHEDULE_FAILED],
+    },
+  ],
+  [
+    '(d) 予約のあとの取り消しが失敗',
+    {
+      arrange: (app) => {
+        app.alarm.seedAlarm('A', jst('2026-11-29T07:18'));
+        app.alarm.alarmMock().cancelAlarmAsync.mockRejectedValueOnce(new Error('native failure'));
+      },
+      act: pressNow548,
+      kind: 'error',
+      texts: ['5:48 にアラームを設定しましたが、前のアラームを取り消せませんでした'],
+    },
+  ],
+  [
+    '(e) その時刻は過ぎている',
+    {
+      act: async (app) => {
+        jest.setSystemTime(jst('2026-11-29T05:48'));
+        await pressNow548(app);
+      },
+      kind: 'error',
+      texts: ['その時刻は過ぎています'],
+    },
+  ],
+  [
+    '(f) 許可がない（denied）',
+    {
+      arrange: (app) => {
+        app.alarm.fakeAlarmState().permission.status = 'denied';
+      },
+      act: pressNow548,
+      kind: 'error',
+      texts: ['アラームの許可がありません。設定で許可してください'],
+    },
+  ],
+  [
+    '(f2) 許可がなく、設定は開けた',
+    {
+      arrange: (app) => {
+        app.alarm.fakeAlarmState().permission.status = 'denied';
+        app.alarm.alarmMock().openAlarmSettingsAsync.mockResolvedValueOnce(true);
+      },
+      act: async (app) => {
+        await pressNow548(app);
+        await app.rntl.fireEvent.press(
+          await app.screen.findByRole('button', { name: '設定を開く' }),
+        );
+        await app.rntl.waitFor(() =>
+          expect(app.alarm.alarmMock().openAlarmSettingsAsync).toHaveBeenCalledTimes(1),
+        );
+      },
+      kind: 'error',
+      texts: ['アラームの許可がありません。設定で許可してください'],
+    },
+  ],
+  [
+    '(g) 使えない端末（unavailable）',
+    {
+      arrange: (app) => {
+        app.alarm.fakeAlarmState().permission.status = 'unavailable';
+      },
+      act: pressNow548,
+      kind: 'error',
+      texts: ['この端末ではアラームを使えません'],
+    },
+  ],
+  [
+    '(h) 解除の失敗',
+    {
+      arrange: (app) => {
+        app.alarm.seedAlarm('A', jst('2026-11-29T05:48'));
+        app.alarm.seedAlarm('B', jst('2026-11-29T07:18'));
+        const cancel = app.alarm.alarmMock().cancelAlarmAsync;
+        const original = cancel.getMockImplementation()!;
+        cancel.mockImplementation(async (id: string) => {
+          if (id === 'B') throw new Error('native failure');
+          return original(id);
+        });
+      },
+      act: async (app) => {
+        await app.rntl.fireEvent.press(await app.screen.findByRole('button', { name: '解除' }));
+      },
+      kind: 'error',
+      texts: ['アラームを解除できませんでした'],
+    },
+  ],
+  ...(['reject', 'false'] as const).map(
+    (mode) =>
+      [
+        `(i) 成功と全画面の案内のあと、設定を開く関数が ${mode}`,
+        {
+          arrange: (app: LoadedApp) => {
+            noFullScreen(app);
+            const open = app.alarm.alarmMock().openFullScreenIntentSettingsAsync;
+            if (mode === 'reject') open.mockRejectedValueOnce(new Error('native failure'));
+            else open.mockResolvedValueOnce(false);
+          },
+          act: async (app: LoadedApp) => {
+            await pressNow548(app);
+            await app.rntl.fireEvent.press(
+              await app.screen.findByRole('button', { name: '設定を開く' }),
+            );
+            await app.screen.findByText('設定を開けませんでした');
+          },
+          kind: 'error',
+          texts: [SET_548, FULL_SCREEN_GUIDE, '設定を開けませんでした'],
+        },
+      ] as [string, ResultCase],
+  ),
+  ['(j) 設定の成功', { act: pressNow548, kind: 'info', texts: [SET_548] }],
+  [
+    '(k) 成功と全画面の案内',
+    { arrange: noFullScreen, act: pressNow548, kind: 'info', texts: [SET_548, FULL_SCREEN_GUIDE] },
+  ],
+  [
+    '(k2) 成功と全画面の案内のあと、設定が開けた',
+    {
+      arrange: (app) => {
+        noFullScreen(app);
+        app.alarm.alarmMock().openFullScreenIntentSettingsAsync.mockResolvedValueOnce(true);
+      },
+      act: async (app) => {
+        await pressNow548(app);
+        await app.rntl.fireEvent.press(
+          await app.screen.findByRole('button', { name: '設定を開く' }),
+        );
+        await app.rntl.waitFor(() =>
+          expect(app.alarm.alarmMock().openFullScreenIntentSettingsAsync).toHaveBeenCalledTimes(1),
+        );
+      },
+      kind: 'info',
+      texts: [SET_548, FULL_SCREEN_GUIDE],
+    },
+  ],
+  [
+    '(l) 解除の成功',
+    {
+      act: async (app) => {
+        await pressNow548(app);
+        await app.screen.findByText(SET_548);
+        await app.rntl.fireEvent.press(await app.screen.findByRole('button', { name: '解除' }));
+        await app.screen.findByText(NOT_SET);
+      },
+      kind: 'info',
+      texts: ['アラームを解除しました'],
+    },
+  ],
+])('結果のカードの種類：%s', async (_label, c) => {
+  const app = loadApp();
+  c.arrange?.(app);
+  await app.open('/alarm');
+  await app.screen.findByRole('button', { name: NOW_548 });
+
+  await c.act(app);
+
+  await app.rntl.waitFor(() => expect(app.screen.getByText(c.texts[0])).toBeOnTheScreen());
+  await app.rntl.waitFor(() => expect(storeOf().getState().busy).toBe(false));
+  expectResult(app, c.kind, c.texts);
+});
+
+// T104 (a)
+it('結果のカード：何も操作していなければ出ない', async () => {
+  const app = loadApp();
+  await app.open('/alarm');
+  expect(await app.screen.findByText(NOT_SET)).toBeOnTheScreen();
+  expect(button(app, NOW_548)).toBeOnTheScreen();
+
+  expectNoResult(app);
+});
+
+// T104 (b)
+it('結果のカード：失敗のあと成功すると info だけになる', async () => {
+  const app = loadApp();
+  app.alarm.alarmMock().scheduleAlarmAsync.mockRejectedValueOnce(new Error('native failure'));
+  await app.open('/alarm');
+  await pressNow548(await waitCandidates(app));
+  expect(await app.screen.findByText(SCHEDULE_FAILED)).toBeOnTheScreen();
+  expectResult(app, 'error', [SCHEDULE_FAILED]);
+
+  await pressNow548(app);
+
+  expect(await app.screen.findByText(SET_548)).toBeOnTheScreen();
+  expectResult(app, 'info', [SET_548]);
+});
+
+// T104 (c)
+it('結果のカード：成功のあと失敗すると error だけになる', async () => {
+  const app = loadApp();
+  await app.open('/alarm');
+  await pressNow548(await waitCandidates(app));
+  expect(await app.screen.findByText(SET_548)).toBeOnTheScreen();
+  expectResult(app, 'info', [SET_548]);
+
+  app.alarm.alarmMock().scheduleAlarmAsync.mockRejectedValueOnce(new Error('native failure'));
+  await app.rntl.fireEvent.press(button(app, NOW_718));
+
+  expect(await app.screen.findByText(SCHEDULE_FAILED)).toBeOnTheScreen();
+  expectResult(app, 'error', [SCHEDULE_FAILED]);
+});
+
+// T104 (d1)
+it('結果のカード：設定中のアラームの読み取りの失敗はカードにしない', async () => {
+  const app = loadApp();
+  app.alarm.alarmMock().getAlarmOccurrencesAsync.mockRejectedValue(new Error('native failure'));
+
+  await app.open('/alarm');
+
+  expect(await app.screen.findByText('アラームの状態を読み込めませんでした')).toBeOnTheScreen();
+  expect(button(app, '再試行')).toBeOnTheScreen();
+  expectNoResult(app);
+});
+
+// T104 (d2)
+it('結果のカード：使う値の読み取りの失敗はカードにせず、結果のカードにも入らない', async () => {
+  const app = loadApp();
+  mockTestDb.close();
+  const { createElement } = require('react') as typeof import('react');
+  const { SmartAlarmScreen } =
+    require('@/features/smart-alarm/smart-alarm-screen') as typeof import('@/features/smart-alarm/smart-alarm-screen');
+  const { render } =
+    require('@testing-library/react-native') as typeof import('@testing-library/react-native');
+
+  await render(createElement(SmartAlarmScreen));
+
+  expect(
+    await app.screen.findByText('睡眠の記録を読み込めなかったため、標準値を使っています'),
+  ).toBeOnTheScreen();
+  expect(button(app, NOW_548)).toBeOnTheScreen();
+  expectNoResult(app);
+
+  await pressNow548(app);
+
+  expect(await app.screen.findByText(SET_548)).toBeOnTheScreen();
+  expectResult(app, 'info', [SET_548]);
+  const card = app.screen.getByTestId(RESULT_INFO);
+  expect(
+    app.rntl.within(card).queryByText('睡眠の記録を読み込めなかったため、標準値を使っています'),
+  ).toBeNull();
+  mockTestDb.reopen();
+});
+
+// T104 (e)
+it('結果のカード：タブを行き来しても種類が残る', async () => {
+  const app = loadApp();
+  app.alarm.alarmMock().scheduleAlarmAsync.mockRejectedValueOnce(new Error('native failure'));
+  await app.open('/alarm');
+  await pressNow548(await waitCandidates(app));
+  expect(await app.screen.findByText(SCHEDULE_FAILED)).toBeOnTheScreen();
+  const { router } = require('expo-router') as typeof import('expo-router');
+
+  await app.rntl.act(async () => router.navigate('/'));
+  await app.rntl.act(async () => router.navigate('/alarm'));
+
+  await app.rntl.waitFor(() => expect(storeOf().getState().next.kind).toBe('loaded'));
+  expectResult(app, 'error', [SCHEDULE_FAILED]);
+});
+
+/** 候補が出るまで待つ */
+async function waitCandidates(app: LoadedApp) {
+  await app.screen.findByRole('button', { name: NOW_548 });
+  return app;
+}

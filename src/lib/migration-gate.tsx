@@ -2,11 +2,12 @@
 import migrations from '@/drizzle/migrations';
 import { useMigrations } from 'drizzle-orm/expo-sqlite/migrator';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { getDb } from '@/lib/db';
 import type { AppDb } from '@/lib/db.types';
 import { logger } from '@/lib/logger';
+import { useAppTheme } from '@/lib/ui/use-app-theme';
 
 type Props = { children: ReactNode };
 
@@ -40,11 +41,23 @@ function ApplyMigrations({ db, children }: Props & { db: AppDb }) {
   return <>{children}</>;
 }
 
-/** 失敗の表示。ログはエラーが変わったときに1回だけ出す */
+/**
+ * 失敗の表示。ログはエラーが変わったときに1回だけ出す。
+ * 配色の部品（`AppThemeProvider`）の外にあるので、配色は `useAppTheme` から直接引く（設計書 04 の 3.2）
+ */
 function MigrationFailed({ error }: { error: unknown }) {
+  const { colors } = useAppTheme();
   useEffect(() => {
     logger.error('app.migrate', { err: error });
   }, [error]);
 
-  return <Text>データベースの準備に失敗しました</Text>;
+  return (
+    <View style={[styles.fill, { backgroundColor: colors.background }]}>
+      <Text style={{ color: colors.text }}>データベースの準備に失敗しました</Text>
+    </View>
+  );
 }
+
+const styles = StyleSheet.create({
+  fill: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 },
+});

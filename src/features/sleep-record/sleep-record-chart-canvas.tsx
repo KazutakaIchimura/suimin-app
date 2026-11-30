@@ -15,12 +15,13 @@ type Props = {
   bars: (number | null)[];
   /** 日ごとの帯（軸の分。0〜`CHART_AXIS_MINUTES`）。描かない日は `null` */
   bands: (ChartBand | null)[];
+  /** 棒の色（配色の `chartBar`。04 の 3.4） */
+  barColor: string;
+  /** 帯の色（配色の `chartBand`） */
+  bandColor: string;
 };
 
-const BAR_COLOR = '#5B8DEF';
-const BAND_COLOR = '#8E7CC3';
-
-export function SleepRecordChartCanvas({ bars, bands }: Props) {
+export function SleepRecordChartCanvas({ bars, bands, barColor, bandColor }: Props) {
   const count = Math.max(bars.length, 1);
   // 横軸の範囲を -0.5〜日数-0.5 にして、i 日目を、日ごとに等分した重ねたボタンの i 番目の列の中央に描く
   const xDomain: [number, number] = [-0.5, count - 0.5];
@@ -46,7 +47,7 @@ export function SleepRecordChartCanvas({ bars, bands }: Props) {
             <Bar
               points={points.minutes}
               chartBounds={chartBounds}
-              color={BAR_COLOR}
+              color={barColor}
               barWidth={Math.max(4, columnWidth(chartBounds) * 0.6)}
             />
           )}
@@ -73,7 +74,7 @@ export function SleepRecordChartCanvas({ bars, bands }: Props) {
                     yScale(CHART_AXIS_MINUTES - bandData[i].to) -
                     yScale(CHART_AXIS_MINUTES - bandData[i].from)
                   }
-                  color={BAND_COLOR}
+                  color={bandColor}
                 />
               ),
             );

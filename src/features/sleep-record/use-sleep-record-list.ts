@@ -21,6 +21,7 @@ import type {
 } from '@/features/sleep-record/sleep-record.types';
 import { now } from '@/lib/clock';
 import { createRequestId } from '@/lib/request-id';
+import { useRefocus } from '@/lib/use-refocus';
 
 /** 一覧の1行（整形済み） */
 export type SleepRecordListRow = {
@@ -71,6 +72,11 @@ function toRow(day: DaySummary, today: Date): SleepRecordListRow {
 }
 
 export function useSleepRecordList() {
+  // 「今日」（日付の書き方の年）を描画のたびに取るため、React Compiler の最適化から外す（02・03 のフックと同じ。04 の 3.1）
+  'use no memo';
+  // タブに戻ったときに描き直す（「今日」を取り直す。04 の 3.1）。DB の読み直しは今のまま版番号が上がったとき
+  const [, setRefocusCount] = useState(0);
+  useRefocus(() => setRefocusCount((n) => n + 1));
   const store = useSleepRecordStore(
     useShallow((s) => ({
       accessStatus: s.accessStatus,
@@ -150,10 +156,8 @@ export function useSleepRecordList() {
     };
   }
 
-  /** 「週・月の推移」：グラフの画面へ移る（02） */
-  const openChart = () => router.push('/chart');
   /** 行のタップ：その日の詳細へ移る */
   const openDay = (wakeDate: string) => router.push(`/sleep/${wakeDate}`);
 
-  return { state, refreshing, onRefresh, onAction, retryRead, openChart, openDay };
+  return { state, refreshing, onRefresh, onAction, retryRead, openDay };
 }

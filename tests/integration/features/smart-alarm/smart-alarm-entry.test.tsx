@@ -2,7 +2,7 @@
 process.env.RNTL_SKIP_AUTO_CLEANUP = 'true';
 
 /* eslint-disable import/first */
-import { deferred } from '../../helpers/deferred';
+import { deferred, flushPromises } from '../../helpers/deferred';
 import { cleanupApp, loadApp, warmUpApp } from '../../helpers/load-app';
 import { createTestDb, type TestDb } from '../../helpers/test-db';
 /* eslint-enable import/first */
@@ -111,4 +111,66 @@ it('予定の読み取りが失敗したら「アラーム」だけ（「未設�
     expect(app.alarm.alarmMock().getAlarmOccurrencesAsync).toHaveBeenCalled(),
   );
   expect(app.screen.queryByRole('button', { name: 'アラーム 未設定' })).toBeNull();
+});
+
+// ---- 04 一覧の入口の見た目（設計書 docs/features/04_visual-design.md のテストリスト 手順6、I14-3）----
+/** 入口の要素（testID） */
+const entryOf = async (app: ReturnType<typeof loadApp>) =>
+  app.screen.findByTestId('smart-alarm-entry');
+
+// T080
+it('予約がなければ、入口は名前「アラーム 未設定」で、中に「アラーム」と「未設定」が分かれて出る', async () => {
+  const app = loadApp();
+  await app.open();
+
+  const entry = await entryOf(app);
+  await app.rntl.waitFor(() => expect(entry).toHaveAccessibleName('アラーム 未設定'));
+  expect(entry).toHaveProp('accessibilityRole', 'button');
+  expect(app.rntl.within(entry).getByText('アラーム')).toBeOnTheScreen();
+  expect(app.rntl.within(entry).getByText('未設定')).toBeOnTheScreen();
+});
+
+// T081
+it('明日のアラームがあれば、入口の名前に日付と時刻が付き、中に「11月29日（日） 5:48」が出る', async () => {
+  const app = loadApp();
+  app.alarm.seedAlarm('A', jst('2026-11-29T05:48'));
+  await app.open();
+
+  const entry = await entryOf(app);
+  await app.rntl.waitFor(() => expect(entry).toHaveAccessibleName('アラーム 11月29日（日） 5:48'));
+  expect(app.rntl.within(entry).getByText('11月29日（日） 5:48')).toBeOnTheScreen();
+});
+
+/** 入口の中に「未設定」も時刻の文字も出ていない */
+function expectNoValue(
+  app: ReturnType<typeof loadApp>,
+  entry: Parameters<typeof app.rntl.within>[0],
+) {
+  expect(app.rntl.within(entry).queryByText('未設定')).toBeNull();
+  expect(app.rntl.within(entry).queryByText(/\d{1,2}:\d{2}/)).toBeNull();
+}
+
+// T082
+it('読み込み中は、入口の名前が「アラーム」だけで、値を出さない', async () => {
+  const app = loadApp();
+  const reading = deferred<unknown[]>();
+  app.alarm.alarmMock().getAlarmOccurrencesAsync.mockReturnValue(reading.promise);
+  await app.open();
+
+  const entry = await entryOf(app);
+  expect(entry).toHaveAccessibleName('アラーム');
+  expectNoValue(app, entry);
+  await app.rntl.act(async () => reading.resolve([]));
+});
+
+// T083
+it('読み取りが最初から失敗すると、入口の名前が「アラーム」だけで、値を出さない', async () => {
+  const app = loadApp();
+  app.alarm.alarmMock().getAlarmOccurrencesAsync.mockRejectedValue(new Error('失敗'));
+  await app.open();
+
+  const entry = await entryOf(app);
+  await app.rntl.act(flushPromises);
+  expect(entry).toHaveAccessibleName('アラーム');
+  expectNoValue(app, entry);
 });

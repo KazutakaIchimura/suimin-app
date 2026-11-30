@@ -29,9 +29,11 @@ import { createRequestId } from '@/lib/request-id';
 export type OperationResult = {
   messages: string[];
   settings: AlarmSettingsKind | null;
+  /** 失敗を含むか（案内のカードの種類。04 の 3.4「アラーム」） */
+  failed: boolean;
 };
 
-const EMPTY_RESULT: OperationResult = { messages: [], settings: null };
+const EMPTY_RESULT: OperationResult = { messages: [], settings: null, failed: false };
 
 type SmartAlarmState = {
   /** 設定中のアラームの読み取りの状態 */
@@ -86,23 +88,26 @@ export const useSmartAlarmStore = create<SmartAlarmState>((set, get) => ({
         getNow: () => now().getTime(),
       });
       if (outcome.kind === 'invalid') {
-        set({ result: { messages: [RESULT_MESSAGES.scheduleFailed], settings: null } });
+        set({
+          result: { messages: [RESULT_MESSAGES.scheduleFailed], settings: null, failed: true },
+        });
       } else if (outcome.kind === 'past') {
-        set({ result: { messages: [RESULT_MESSAGES.past], settings: null } });
+        set({ result: { messages: [RESULT_MESSAGES.past], settings: null, failed: true } });
       } else if (outcome.kind === 'blocked') {
+        // 許可がない・使えない端末：アラームは設定されていないので失敗
         const messages = outcome.guide.message === null ? [] : [outcome.guide.message];
-        set({ result: { messages, settings: outcome.guide.settings } });
+        set({ result: { messages, settings: outcome.guide.settings, failed: true } });
       } else {
         const messages = [formatScheduled(outcome.at)];
         if (outcome.guide.message !== null) messages.push(outcome.guide.message);
-        set({ result: { messages, settings: outcome.guide.settings } });
+        set({ result: { messages, settings: outcome.guide.settings, failed: false } });
       }
     } catch (err) {
       const message =
         err instanceof CancelAfterScheduleError
           ? formatScheduledButNotCancelled(err.at)
           : RESULT_MESSAGES.scheduleFailed;
-      set({ result: { messages: [message], settings: null } });
+      set({ result: { messages: [message], settings: null, failed: true } });
     } finally {
       // 成功・失敗にかかわらず読み直す（途中で失敗したときに実際の状態を出すため）
       await get().reloadNext();
@@ -114,9 +119,9 @@ export const useSmartAlarmStore = create<SmartAlarmState>((set, get) => ({
     set({ busy: true, result: EMPTY_RESULT, snoozeRetry: false });
     try {
       await cancelAll({ requestId: createRequestId() });
-      set({ result: { messages: [RESULT_MESSAGES.cancelled], settings: null } });
+      set({ result: { messages: [RESULT_MESSAGES.cancelled], settings: null, failed: false } });
     } catch {
-      set({ result: { messages: [RESULT_MESSAGES.cancelFailed], settings: null } });
+      set({ result: { messages: [RESULT_MESSAGES.cancelFailed], settings: null, failed: true } });
     } finally {
       await get().reloadNext();
       set({ busy: false });
@@ -148,16 +153,19 @@ export const useSmartAlarmStore = create<SmartAlarmState>((set, get) => ({
         if (get().snoozeRetry) set({ snoozeRetry: false, result: EMPTY_RESULT });
         return 'stay';
       }
-      const message =
-        outcome.kind === 'snoozed' ? formatSnoozed(outcome.nextAt) : RESULT_MESSAGES.snoozeFailed;
-      set({ snoozeRetry: false, result: { messages: [message], settings: null } });
+      const snoozed = outcome.kind === 'snoozed';
+      const message = snoozed ? formatSnoozed(outcome.nextAt) : RESULT_MESSAGES.snoozeFailed;
+      set({
+        snoozeRetry: false,
+        result: { messages: [message], settings: null, failed: !snoozed },
+      });
       void get().reloadNext();
       return 'navigate';
     } catch {
       if (!snoozing) return 'stay';
       set({
         snoozeRetry: true,
-        result: { messages: [RESULT_MESSAGES.snoozeFailed], settings: null },
+        result: { messages: [RESULT_MESSAGES.snoozeFailed], settings: null, failed: true },
       });
       void get().reloadNext();
       return 'navigate';
@@ -174,7 +182,11 @@ export const useSmartAlarmStore = create<SmartAlarmState>((set, get) => ({
     // 続けて失敗しても同じ文言は重ねない
     if (!opened && !result.messages.includes(RESULT_MESSAGES.openSettingsFailed)) {
       set({
-        result: { ...result, messages: [...result.messages, RESULT_MESSAGES.openSettingsFailed] },
+        result: {
+          ...result,
+          messages: [...result.messages, RESULT_MESSAGES.openSettingsFailed],
+          failed: true,
+        },
       });
     }
   },
