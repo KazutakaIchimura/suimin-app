@@ -23,10 +23,13 @@ export function warmUpApp(): void {
   jest.isolateModules(() => {
     require('expo-router/testing-library');
     require('@/app/_layout');
-    require('@/app/index');
-    require('@/app/sleep/[date]');
-    require('@/app/chart');
-    require('@/app/alarm');
+    require('@/app/(record)/_layout');
+    require('@/app/(record)/index');
+    require('@/app/(record)/sleep/[date]');
+    require('@/app/(chart)/_layout');
+    require('@/app/(chart)/chart');
+    require('@/app/(alarm)/_layout');
+    require('@/app/(alarm)/alarm');
   });
 }
 

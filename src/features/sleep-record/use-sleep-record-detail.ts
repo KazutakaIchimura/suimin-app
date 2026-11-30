@@ -3,11 +3,20 @@
 import { useCallback, useMemo, useState } from 'react';
 
 import { parseWakeDate } from '@/features/sleep-record/sleep-record-date.service';
-import { formatMinutes, formatTime } from '@/features/sleep-record/sleep-record-format.service';
+import {
+  formatDate,
+  formatMinutes,
+  formatTime,
+} from '@/features/sleep-record/sleep-record-format.service';
 import { loadDayDetail } from '@/features/sleep-record/sleep-record-query.service';
 import { useSleepRecordStore } from '@/features/sleep-record/sleep-record.store';
 import type { DayDetail, SleepSession, Stage } from '@/features/sleep-record/sleep-record.types';
+import { now } from '@/lib/clock';
 import { createRequestId } from '@/lib/request-id';
+import { useRefocus } from '@/lib/use-refocus';
+
+/** ステージ内訳の1行。`label` は今の文字（「深い 1時間30分 20%」）、`minutes` は横棒の長さの比に使う（04 の 3.5） */
+export type SleepRecordBreakdownRow = { stage: Stage; label: string; minutes: number };
 
 /** 睡眠1件の表示（整形済み） */
 export type SleepRecordDetailSleep = { timeLabel: string; totalLabel: string };
@@ -19,9 +28,11 @@ export type SleepRecordDetailState =
   | { kind: 'none' }
   | {
       kind: 'found';
+      /** 日付の見出し（01 の `formatDate`。今年以外は年付き） */
+      dateLabel: string;
       main: SleepRecordDetailSleep;
-      /** ステージ内訳の行（「深い 1時間30分 20%」の形）。出す行がなければ `null`（「ステージ情報なし」） */
-      breakdown: string[] | null;
+      /** ステージ内訳の行。出す行がなければ `null`（「ステージ情報なし」） */
+      breakdown: SleepRecordBreakdownRow[] | null;
       naps: (SleepRecordDetailSleep & { id: string })[];
     };
 
@@ -57,6 +68,11 @@ function toSleep(session: SleepSession): SleepRecordDetailSleep {
 }
 
 export function useSleepRecordDetail(dateParam: string | string[] | undefined) {
+  // 「今日」（日付の見出しの年）を描画のたびに取るため、React Compiler の最適化から外す（02・03 のフックと同じ。04 の 3.5）
+  'use no memo';
+  // タブに戻ったときに描き直す（「今日」を取り直す。04 の 3.1）。DB の読み直しは今のまま版番号が上がったとき
+  const [, setRefocusCount] = useState(0);
+  useRefocus(() => setRefocusCount((n) => n + 1));
   const accessStatus = useSleepRecordStore((s) => s.accessStatus);
   const dataVersion = useSleepRecordStore((s) => s.dataVersion);
   const [readAttempt, setReadAttempt] = useState(0);
@@ -81,12 +97,15 @@ export function useSleepRecordDetail(dateParam: string | string[] | undefined) {
     const { main, breakdown, naps } = read.detail;
     state = {
       kind: 'found',
+      dateLabel: formatDate(main.wakeDate, now()),
       main: toSleep(main),
       breakdown:
         breakdown !== null && breakdown.length > 0
-          ? breakdown.map(
-              (row) => `${STAGE_LABEL[row.stage]} ${formatMinutes(row.minutes)} ${row.percent}%`,
-            )
+          ? breakdown.map((row) => ({
+              stage: row.stage,
+              label: `${STAGE_LABEL[row.stage]} ${formatMinutes(row.minutes)} ${row.percent}%`,
+              minutes: row.minutes,
+            }))
           : null,
       naps: naps.map((nap) => ({ id: nap.id, ...toSleep(nap) })),
     };

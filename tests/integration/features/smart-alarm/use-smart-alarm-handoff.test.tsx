@@ -83,7 +83,7 @@ it('起動時に理由がスヌーズなら、延期して理由を消し、ア�
   await app.open();
 
   expect(await app.screen.findByText(SNOOZED)).toBeOnTheScreen();
-  expect(await app.screen.findByText(SNOOZED_NEXT)).toBeOnTheScreen();
+  expect(await app.screen.findByLabelText(SNOOZED_NEXT)).toBeOnTheScreen();
   expect(app.screen).toHavePathname('/alarm');
   expect(resolve(app)).toHaveBeenCalledTimes(1);
   expect(app.alarm.fakeAlarmState().handoff).toBeNull();
@@ -151,7 +151,7 @@ it('延期が失敗すると失敗の表示と「再試行」が出て、再試�
   expect(await app.screen.findByText(FAILED)).toBeOnTheScreen();
   expect(app.screen).toHavePathname('/alarm');
   // 失敗のあとも設定中のアラームを読み直す
-  expect(await app.screen.findByText('次のアラーム 7:30')).toBeOnTheScreen();
+  expect(await app.screen.findByLabelText('次のアラーム 7:30')).toBeOnTheScreen();
   expect(app.alarm.fakeAlarmState().handoff).toEqual({
     id: 'h1',
     alarmId: 'A',
@@ -379,10 +379,106 @@ it('前面復帰の読み直しが、設定のあとの読み直しより後に�
   await app.rntl.fireEvent.press(
     app.screen.getByRole('button', { name: /4サイクル（6時間14分後）$/ }),
   );
-  expect(await app.screen.findByText('次のアラーム 13:14')).toBeOnTheScreen();
+  expect(await app.screen.findByLabelText('次のアラーム 13:14')).toBeOnTheScreen();
 
   await app.rntl.act(async () => held.resolve([]));
 
-  expect(app.screen.getByText('次のアラーム 13:14')).toBeOnTheScreen();
+  expect(app.screen.getByLabelText('次のアラーム 13:14')).toBeOnTheScreen();
   expect(app.screen.queryByText('アラームは設定されていません')).toBeNull();
+});
+
+// ---- 04 の I14-8：スヌーズの結果の案内のカードの種類 ----
+
+const RESULT_ERROR = 'smart-alarm-result-error';
+const RESULT_INFO = 'smart-alarm-result-info';
+
+/** アラームの画面の結果のカードがちょうど1つで、その種類が `kind` であり、中に `texts` が出ている */
+function expectResult(app: LoadedApp, kind: 'error' | 'info', texts: string[]) {
+  const errors = app.screen.queryAllByTestId(RESULT_ERROR);
+  const infos = app.screen.queryAllByTestId(RESULT_INFO);
+  expect(errors.length + infos.length).toBe(1);
+  const card = kind === 'error' ? errors[0] : infos[0];
+  expect(card).toBeDefined();
+  for (const text of texts) expect(app.rntl.within(card).getByText(text)).toBeOnTheScreen();
+}
+
+const WITHOUT_NEXT = {
+  alarmId: 'A',
+  resolvedOccurrenceId: 'A',
+  outcome: 'deferred',
+  status: 'resolvedWithoutNext',
+};
+
+// T105 (a)
+it('結果のカード：スヌーズの失敗は error（再試行あり）、再試行で成功すると info', async () => {
+  const app = loadApp();
+  ringing(app);
+  resolve(app).mockRejectedValueOnce(new Error('native failure'));
+
+  await app.open();
+
+  expect(await app.screen.findByText(FAILED)).toBeOnTheScreen();
+  expectResult(app, 'error', [FAILED]);
+  const card = app.screen.getByTestId(RESULT_ERROR);
+  expect(app.rntl.within(card).getByRole('button', { name: '再試行' })).toBeOnTheScreen();
+
+  await app.rntl.fireEvent.press(app.screen.getByRole('button', { name: '再試行' }));
+
+  expect(await app.screen.findByText(SNOOZED)).toBeOnTheScreen();
+  expectResult(app, 'info', [SNOOZED]);
+});
+
+// T105 (b)・(d)
+it.each([
+  ['次の鳴動がない', false],
+  ['次の鳴動がなく、理由の消去も失敗', true],
+])('結果のカード：%sときは error（再試行なし）', async (_label, clearFails) => {
+  const app = loadApp();
+  ringing(app);
+  resolve(app).mockResolvedValueOnce(WITHOUT_NEXT);
+  if (clearFails) {
+    app.alarm
+      .alarmMock()
+      .clearPendingNativeAlarmHandoffAsync.mockRejectedValueOnce(new Error('native failure'));
+  }
+
+  await app.open();
+
+  expect(await app.screen.findByText(FAILED)).toBeOnTheScreen();
+  expectResult(app, 'error', [FAILED]);
+  expect(app.screen.queryByRole('button', { name: '再試行' })).toBeNull();
+});
+
+// T105 (c)
+it('結果のカード：スヌーズに成功し理由の消去だけが失敗したときは info', async () => {
+  const app = loadApp();
+  ringing(app);
+  app.alarm
+    .alarmMock()
+    .clearPendingNativeAlarmHandoffAsync.mockRejectedValueOnce(new Error('native failure'));
+
+  await app.open();
+
+  expect(await app.screen.findByText(SNOOZED)).toBeOnTheScreen();
+  expectResult(app, 'info', [SNOOZED]);
+});
+
+// T105 (e)
+it('結果のカード：失敗のあと10分たって再試行し、結果が消えるとカードも消える', async () => {
+  const app = loadApp();
+  ringing(app);
+  resolve(app).mockRejectedValueOnce(new Error('native failure'));
+  await app.open();
+  expect(await app.screen.findByText(FAILED)).toBeOnTheScreen();
+  expectResult(app, 'error', [FAILED]);
+
+  jest.setSystemTime(jst('2026-11-29T07:10:10'));
+  await app.rntl.fireEvent.press(app.screen.getByRole('button', { name: '再試行' }));
+
+  await app.rntl.waitFor(() => expect(app.screen.queryByText(FAILED)).toBeNull());
+  expect(app.screen.queryByRole('button', { name: '再試行' })).toBeNull();
+  expect(resolve(app)).toHaveBeenCalledTimes(1);
+  expect(app.alarm.fakeAlarmState().handoff).toBeNull();
+  expect(app.screen.queryAllByTestId(RESULT_ERROR)).toHaveLength(0);
+  expect(app.screen.queryAllByTestId(RESULT_INFO)).toHaveLength(0);
 });

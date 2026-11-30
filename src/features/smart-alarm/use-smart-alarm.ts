@@ -17,21 +17,36 @@ import {
   RESULT_MESSAGES,
   formatBedtimeLabel,
   formatCandidate,
+  formatCandidateParts,
   formatNextAlarm,
+  formatNextAlarmParts,
   formatParams,
   formatWakeLabel,
 } from '@/features/smart-alarm/smart-alarm-format.service';
+import { formatTime } from '@/features/sleep-record/sleep-record-format.service';
 import { loadCycleParams } from '@/features/smart-alarm/smart-alarm-params.service';
 import { useSmartAlarmStore } from '@/features/smart-alarm/smart-alarm.store';
 import { DEFAULT_WAKE, type AlarmCandidate } from '@/features/smart-alarm/smart-alarm.types';
 import { now } from '@/lib/clock';
+import { useRefocus } from '@/lib/use-refocus';
 import { createRequestId } from '@/lib/request-id';
 
-/** 画面に出す候補のボタン */
-export type CandidateButton = { key: string; at: number; label: string };
+/** 画面に出す候補のボタン。`label` は読み上げの文字（今の1本の文字）、`time`・`detail` は見た目のために分けた文字（04 の 3.5） */
+export type CandidateButton = {
+  key: string;
+  at: number;
+  label: string;
+  time: string;
+  detail: string;
+};
 
 const toButtons = (list: AlarmCandidate[], mode: 'now' | 'wake'): CandidateButton[] =>
-  list.map((c) => ({ key: `${mode}-${c.at}`, at: c.at, label: formatCandidate(c, mode) }));
+  list.map((c) => ({
+    key: `${mode}-${c.at}`,
+    at: c.at,
+    label: formatCandidate(c, mode),
+    ...formatCandidateParts(c, mode),
+  }));
 
 /**
  * 使う値を読む（失敗したら標準値と失敗の印。ログは 01 の窓口が出している）。
@@ -62,7 +77,7 @@ export function useSmartAlarm() {
     })),
   );
   const { reloadNext } = store;
-  /** 使う値を読み直すきっかけ（画面を開いたとき・前面に戻ったとき） */
+  /** 使う値を読み直すきっかけ（画面を開いたとき・前面に戻ったとき・タブに戻ったとき） */
   const [readAttempt, setReadAttempt] = useState(0);
   /** 選んだ就寝予定時刻（UNIX ミリ秒）。選んでいなければ `null` */
   const [chosenBedtime, setChosenBedtime] = useState<number | null>(null);
@@ -71,6 +86,13 @@ export function useSmartAlarm() {
   useEffect(() => {
     void reloadNext();
   }, [reloadNext]);
+
+  // タブに戻ったときも「画面を開いたとき」と同じに扱う（04 の 3.1）：設定中のアラームと使う値を読み直し、
+  // 描き直して「今」を取り直す（使う値のきっかけの回数が変わるので描き直しも起きる）
+  useRefocus(() => {
+    void reloadNext();
+    setReadAttempt((n) => n + 1);
+  });
 
   useEffect(() => {
     let last: string | null | undefined = AppState.currentState;
@@ -91,17 +113,25 @@ export function useSmartAlarm() {
 
   return {
     nextLabel: store.next.kind === 'loaded' ? formatNextAlarm(store.next.next, nowDate) : null,
+    /** 設定中のアラームの分けた文字（読み込み中・失敗・設定なしは `null`。04 の 3.5） */
+    nextParts: store.next.kind === 'loaded' ? formatNextAlarmParts(store.next.next, nowDate) : null,
     nextFailed: store.next.kind === 'failed',
     nextFailedMessage: RESULT_MESSAGES.loadNextFailed,
     canCancel: store.next.kind === 'loaded' && store.next.next !== null,
     busy: store.busy,
     messages: store.result.messages,
     settings: store.result.settings,
+    /** 結果の案内のカードを出すか（文言・設定のボタン・スヌーズの再試行のどれかがある） */
+    hasResult:
+      store.result.messages.length > 0 || store.result.settings !== null || store.snoozeRetry,
+    /** 結果の案内のカードの種類（失敗を含めば `error`。04 の 3.4「アラーム」） */
+    resultKind: (store.result.failed ? 'error' : 'info') as 'error' | 'info',
     paramsLabel: formatParams(params),
     paramsFailedMessage: failed ? PARAMS_FAILED_MESSAGE : null,
     nowButtons: toButtons(nowCandidates(current, params), 'now'),
-    bedtime: { label: formatBedtimeLabel(bedtime), value: bedtime },
-    wake: { label: formatWakeLabel(wakeAt), value: wakeAt },
+    // label は読み上げの文字、time は行の右に出す時刻（04 の 3.4）
+    bedtime: { label: formatBedtimeLabel(bedtime), time: formatTime(bedtime), value: bedtime },
+    wake: { label: formatWakeLabel(wakeAt), time: formatTime(wakeAt), value: wakeAt },
     wakeButtons: toButtons(wakeCandidates(bedtime, wakeAt, params), 'wake'),
     pickBedtime: (hour: number, minute: number) =>
       setChosenBedtime(resolveBedtime(now().getTime(), hour, minute)),

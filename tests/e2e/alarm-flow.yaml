@@ -24,7 +24,14 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ${output.latestDate}
     timeout: 60000
-- tapOn: アラーム 未設定
+# 一覧の入口を id で待って押す（タブ・ヘッダーの「アラーム」に当たらないように。04 の 3.6）
+- extendedWaitUntil:
+    visible:
+      id: smart-alarm-entry
+      text: アラーム 未設定
+    timeout: 30000
+- tapOn:
+    id: smart-alarm-entry
 - extendedWaitUntil:
     visible: ${output.alarmParams}
     timeout: 30000
@@ -43,9 +50,13 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: '次のアラーム.* ${output.time}'
     timeout: 30000
-- back
-- assertVisible: 'アラーム.* ${output.time}'
-- tapOn: 'アラーム.* ${output.time}'
+# 一覧へはタブの「記録」を押して戻る（04 の 3.6。Android の戻るボタンの動きは実機で確かめる）
+- tapOn: 記録
+- assertVisible:
+    id: smart-alarm-entry
+    text: 'アラーム.* ${output.time}'
+- tapOn:
+    id: smart-alarm-entry
 - tapOn: 解除
 - extendedWaitUntil:
     visible: アラームは設定されていません

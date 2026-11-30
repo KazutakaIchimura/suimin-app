@@ -1,7 +1,11 @@
-// 連携状態に応じた案内文とボタン（一覧画面の部品）。表示する案内と押したときの操作を props で受け取る
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+// 連携状態に応じた案内文とボタン（一覧画面の部品。04 の 3.4 で案内のカードにした）。表示する案内と押したときの操作を props で受け取る
+import { ActivityIndicator, View } from 'react-native';
 
 import type { Guide, GuideAction } from '@/features/sleep-record/sleep-record.types';
+import { AppButton } from '@/lib/ui/app-button';
+import { AppNotice } from '@/lib/ui/app-notice';
+import { AppText } from '@/lib/ui/app-text';
+import { useAppTheme } from '@/lib/ui/use-app-theme';
 
 type Props = {
   guides: Guide[];
@@ -11,39 +15,28 @@ type Props = {
 };
 
 export function SleepRecordAccessGuide({ guides, requesting, onAction }: Props) {
+  const { colors } = useAppTheme();
   return (
-    <View>
+    <>
       {guides.map((guide) =>
         guide.kind === 'syncing' ? (
-          <View key={guide.kind} testID="sleep-record-syncing" style={styles.guide}>
-            <ActivityIndicator />
+          <View key={guide.kind} testID="sleep-record-syncing">
+            <ActivityIndicator color={colors.primary} />
           </View>
         ) : (
-          <View key={guide.kind} style={styles.guide}>
-            {guide.message !== null && <Text>{guide.message}</Text>}
-            {guide.buttons.map((button) => {
-              const disabled = button.action === 'requestAccess' && requesting;
-              return (
-                <Pressable
-                  key={button.action}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled }}
-                  disabled={disabled}
-                  onPress={() => onAction(button.action)}
-                  style={styles.button}
-                >
-                  <Text>{button.label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <AppNotice key={guide.kind} kind="info">
+            {guide.message !== null && <AppText>{guide.message}</AppText>}
+            {guide.buttons.map((button) => (
+              <AppButton
+                key={button.action}
+                label={button.label}
+                disabled={button.action === 'requestAccess' && requesting}
+                onPress={() => onAction(button.action)}
+              />
+            ))}
+          </AppNotice>
         ),
       )}
-    </View>
+    </>
   );
 }
-
-const styles = StyleSheet.create({
-  guide: { padding: 16, gap: 8 },
-  button: { paddingVertical: 8 },
-});

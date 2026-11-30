@@ -1,4 +1,4 @@
-# E4 週・月の推移（02 の設計書のテストリスト T042）
+# E4 週・月の推移（02 の設計書のテストリスト T042。04 でタブの「推移」から開く形に直した：04 のテストリスト T100）
 appId: dev.suimin.app
 tags:
   - android
@@ -22,8 +22,9 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ${output.latestDate}
     timeout: 60000
-- tapOn: 週・月の推移
-# 「週・月の推移」を押した直後（「前の週」を押す前）は今週の見出し
+# 下のタブの「推移」を押す（04 の 3.1）
+- tapOn: 推移
+# 推移のタブを開いた直後（「前の週」を押す前）は今週の見出し
 - extendedWaitUntil:
     visible: ${output.chartWeekTitle}
     timeout: 30000

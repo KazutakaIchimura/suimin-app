@@ -1,7 +1,10 @@
 import {
   formatCandidate,
+  formatCandidateParts,
   formatEntry,
+  formatEntryParts,
   formatNextAlarm,
+  formatNextAlarmParts,
   formatParams,
 } from '@/features/smart-alarm/smart-alarm-format.service';
 import type { CycleParams } from '@/features/smart-alarm/smart-alarm.types';
@@ -131,4 +134,188 @@ describe('formatNextAlarm・formatEntry', () => {
       expect(formatEntry(state, new Date(jst('2026-11-28T23:59')))).toBe('アラーム');
     },
   );
+});
+
+// ---- 04 分けた文言（設計書 docs/features/04_visual-design.md のテストリスト 手順5、U13）----
+describe('formatCandidateParts', () => {
+  const cycle4 = {
+    kind: 'cycle',
+    cycles: 4,
+    at: jst('2026-11-29T05:48'),
+    minutesFromBase: 374,
+  } as const;
+
+  // T060
+  it('今から寝るのサイクルは、時刻と「◯サイクル・◯時間◯分後」', () => {
+    expect(formatCandidateParts(cycle4, 'now')).toEqual({
+      time: '5:48',
+      detail: '4サイクル・6時間14分後',
+    });
+  });
+
+  // T061
+  it('起床時刻を指定のサイクルは「後」を付けない', () => {
+    expect(formatCandidateParts(cycle4, 'wake')).toEqual({
+      time: '5:48',
+      detail: '4サイクル・6時間14分',
+    });
+  });
+
+  // T062
+  it('希望の時刻は「希望の時刻・◯時間◯分」', () => {
+    expect(
+      formatCandidateParts(
+        { kind: 'desired', at: jst('2026-11-29T07:00'), minutesFromBase: 510 },
+        'wake',
+      ),
+    ).toEqual({ time: '7:00', detail: '希望の時刻・8時間30分' });
+  });
+
+  // T063
+  it.each([
+    [{ ...cycle4, minutesFromBase: 360 }, 'now', '4サイクル・6時間0分後'],
+    [
+      { kind: 'desired', at: jst('2026-11-29T07:00'), minutesFromBase: 59 },
+      'wake',
+      '希望の時刻・59分',
+    ],
+    [
+      { kind: 'desired', at: jst('2026-11-29T07:00'), minutesFromBase: 60 },
+      'wake',
+      '希望の時刻・1時間0分',
+    ],
+  ] as const)('時間の境目（%#）：%s', (candidate, mode, detail) => {
+    expect(formatCandidateParts(candidate, mode).detail).toBe(detail);
+  });
+
+  // T064
+  it.each([
+    ['2026-11-29T00:00', '0:00'],
+    ['2026-11-29T09:05', '9:05'],
+    ['2026-11-29T10:00', '10:00'],
+    ['2026-11-29T23:59', '23:59'],
+  ])('時刻 %s は「%s」（時は0埋めなし、分は2桁）', (at, time) => {
+    expect(formatCandidateParts({ ...cycle4, at: jst(at) }, 'now').time).toBe(time);
+  });
+});
+
+describe('formatNextAlarmParts', () => {
+  // T066
+  it('設定がなければ null', () => {
+    expect(formatNextAlarmParts(null, new Date(jst('2026-11-28T23:34')))).toBeNull();
+  });
+
+  // T067
+  it('今日の時刻は注記なし、スヌーズは「（スヌーズ）」', () => {
+    const now = new Date(jst('2026-11-28T05:00'));
+    expect(formatNextAlarmParts({ at: jst('2026-11-28T06:48'), snoozed: false }, now)).toEqual({
+      caption: '次のアラーム',
+      time: '6:48',
+      note: null,
+    });
+    expect(formatNextAlarmParts({ at: jst('2026-11-28T06:48'), snoozed: true }, now)).toEqual({
+      caption: '次のアラーム',
+      time: '6:48',
+      note: '（スヌーズ）',
+    });
+  });
+
+  // T068
+  it('明日の時刻は日付、明日のスヌーズは日付と「（スヌーズ）」', () => {
+    const now = new Date(jst('2026-11-28T23:34'));
+    expect(formatNextAlarmParts({ at: jst('2026-11-29T05:48'), snoozed: false }, now)).toEqual({
+      caption: '次のアラーム',
+      time: '5:48',
+      note: '11月29日（日）',
+    });
+    expect(formatNextAlarmParts({ at: jst('2026-11-29T05:48'), snoozed: true }, now)).toEqual({
+      caption: '次のアラーム',
+      time: '5:48',
+      note: '11月29日（日）（スヌーズ）',
+    });
+  });
+
+  // T069
+  it('日付の境目：今 23:59・アラーム 0:00 は日付付き、今 0:00・アラーム 23:59 は日付なし', () => {
+    expect(
+      formatNextAlarmParts(
+        { at: jst('2026-11-29T00:00'), snoozed: false },
+        new Date(jst('2026-11-28T23:59')),
+      ),
+    ).toEqual({ caption: '次のアラーム', time: '0:00', note: '11月29日（日）' });
+    expect(
+      formatNextAlarmParts(
+        { at: jst('2026-11-28T23:59'), snoozed: false },
+        new Date(jst('2026-11-28T00:00')),
+      ),
+    ).toEqual({ caption: '次のアラーム', time: '23:59', note: null });
+  });
+
+  // T070
+  it('年が違えば年付きの日付', () => {
+    expect(
+      formatNextAlarmParts(
+        { at: jst('2027-01-01T06:00'), snoozed: false },
+        new Date(jst('2026-12-31T23:00')),
+      ),
+    ).toEqual({ caption: '次のアラーム', time: '6:00', note: '2027年1月1日（金）' });
+  });
+});
+
+describe('formatEntryParts', () => {
+  const now = new Date(jst('2026-11-28T23:34'));
+
+  // T071
+  it.each([[{ kind: 'loading' }], [{ kind: 'failed' }]] as const)(
+    '読み込み中・読み取りの失敗（%o）は値なし',
+    (state) => {
+      expect(formatEntryParts(state, now)).toEqual({ caption: 'アラーム', value: null });
+    },
+  );
+
+  // T072
+  it('設定がなければ「未設定」', () => {
+    expect(formatEntryParts({ kind: 'loaded', next: null }, now)).toEqual({
+      caption: 'アラーム',
+      value: '未設定',
+    });
+  });
+
+  // T073
+  it.each([
+    ['2026-11-28T05:00', '2026-11-28T06:48', false, '6:48'],
+    ['2026-11-28T05:00', '2026-11-28T06:48', true, '6:48（スヌーズ）'],
+    ['2026-11-28T23:34', '2026-11-29T05:48', false, '11月29日（日） 5:48'],
+    ['2026-11-28T23:34', '2026-11-29T05:48', true, '11月29日（日） 5:48（スヌーズ）'],
+  ])('今 %s・アラーム %s（スヌーズ %s）は「%s」', (nowAt, at, snoozed, value) => {
+    expect(
+      formatEntryParts({ kind: 'loaded', next: { at: jst(at), snoozed } }, new Date(jst(nowAt))),
+    ).toEqual({ caption: 'アラーム', value });
+  });
+
+  // T074
+  it('日付の境目：今 23:59・アラーム 0:00 は日付付き、今 0:00・アラーム 23:59 は日付なし', () => {
+    expect(
+      formatEntryParts(
+        { kind: 'loaded', next: { at: jst('2026-11-29T00:00'), snoozed: false } },
+        new Date(jst('2026-11-28T23:59')),
+      ),
+    ).toEqual({ caption: 'アラーム', value: '11月29日（日） 0:00' });
+    expect(
+      formatEntryParts(
+        { kind: 'loaded', next: { at: jst('2026-11-28T23:59'), snoozed: false } },
+        new Date(jst('2026-11-28T00:00')),
+      ),
+    ).toEqual({ caption: 'アラーム', value: '23:59' });
+  });
+
+  // T076
+  it('年が違えば年付きの日付', () => {
+    expect(
+      formatEntryParts(
+        { kind: 'loaded', next: { at: jst('2027-01-01T06:00'), snoozed: false } },
+        new Date(jst('2026-12-31T23:00')),
+      ),
+    ).toEqual({ caption: 'アラーム', value: '2027年1月1日（金） 6:00' });
+  });
 });

@@ -35,11 +35,16 @@ function sourceNote(source: ParamSource): string {
     : `（標準値。あと ${source.missingDays}日分の記録で切り替わります）`;
 }
 
+/** 設定中のアラームの日付（今日なら `null`。今年以外なら年付き。01 の `formatDate`） */
+function alarmDay(at: number, now: Date): string | null {
+  const date = localDate(new Date(at));
+  return date === localDate(now) ? null : formatDate(date, now);
+}
+
 /** 設定中のアラームの時刻。今日でなければ日付を付け、スヌーズなら「（スヌーズ）」を付ける */
 function formatAlarmTime(next: NextAlarm, now: Date): string {
-  const date = localDate(new Date(next.at));
-  const day = date === localDate(now) ? '' : `${formatDate(date, now)} `;
-  return `${day}${formatTime(next.at)}${next.snoozed ? '（スヌーズ）' : ''}`;
+  const day = alarmDay(next.at, now);
+  return `${day === null ? '' : `${day} `}${formatTime(next.at)}${next.snoozed ? '（スヌーズ）' : ''}`;
 }
 
 /** アラームの画面の「次のアラーム 6:58」。なければ「アラームは設定されていません」 */
@@ -47,6 +52,50 @@ export function formatNextAlarm(next: NextAlarm | null, now: Date): string {
   return next === null
     ? 'アラームは設定されていません'
     : `次のアラーム ${formatAlarmTime(next, now)}`;
+}
+
+/**
+ * 候補の分けた文言（04 の 3.5）。時刻「5:48」と説明「4サイクル・6時間14分後」「希望の時刻・8時間30分」。
+ * 読み上げの文字は今の `formatCandidate` のまま（区切りが違うので、つないでも同じ文字にならない）
+ */
+export function formatCandidateParts(
+  candidate: AlarmCandidate,
+  mode: 'now' | 'wake',
+): { time: string; detail: string } {
+  const kind = candidate.kind === 'cycle' ? `${candidate.cycles}サイクル` : '希望の時刻';
+  const suffix = mode === 'now' ? '後' : '';
+  return {
+    time: formatTime(candidate.at),
+    detail: `${kind}・${formatMinutes(candidate.minutesFromBase)}${suffix}`,
+  };
+}
+
+/**
+ * 設定中のアラームの分けた文言（04 の 3.5）。小さな名前「次のアラーム」、時刻、注記（今日でなければ日付、スヌーズなら「（スヌーズ）」）。
+ * 設定がなければ `null`。読み上げの文字は今の `formatNextAlarm` のまま
+ */
+export function formatNextAlarmParts(
+  next: NextAlarm | null,
+  now: Date,
+): { caption: string; time: string; note: string | null } | null {
+  if (next === null) return null;
+  const note = `${alarmDay(next.at, now) ?? ''}${next.snoozed ? '（スヌーズ）' : ''}`;
+  return { caption: '次のアラーム', time: formatTime(next.at), note: note === '' ? null : note };
+}
+
+/**
+ * 一覧の入口の分けた文言（04 の 3.5）。小さな名前「アラーム」と値（時刻・「未設定」）。
+ * 読み込み中・読み取りの失敗は `value: null`。読み上げの文字は今の `formatEntry` のまま
+ */
+export function formatEntryParts(
+  state: NextAlarmState,
+  now: Date,
+): { caption: string; value: string | null } {
+  if (state.kind !== 'loaded') return { caption: 'アラーム', value: null };
+  return {
+    caption: 'アラーム',
+    value: state.next === null ? '未設定' : formatAlarmTime(state.next, now),
+  };
 }
 
 /** 一覧の入口の文字。読み込み中・読み取りの失敗は「アラーム」だけ（「未設定」にしない） */

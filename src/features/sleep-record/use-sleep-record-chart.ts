@@ -31,6 +31,7 @@ import type {
 } from '@/features/sleep-record/sleep-record.types';
 import { now } from '@/lib/clock';
 import { createRequestId } from '@/lib/request-id';
+import { useRefocus } from '@/lib/use-refocus';
 
 /** 日ごとの表示（整形済み）。`bar`・`band` は描画の部品に渡す値 */
 export type SleepRecordChartDay = {
@@ -87,6 +88,8 @@ export function useSleepRecordChart() {
   const [refreshing, setRefreshing] = useState(false);
   // 前面に戻るたびに増やして描き直す（開いたまま日付が変わったとき、「今日」を取り直すため）
   const [, setForegroundCount] = useState(0);
+  // タブに戻ったときも描き直す（「今日」を取り直す。04 の 3.1）。前面に戻ったときの処理とは別のきっかけで、両方で動く
+  useRefocus(() => setForegroundCount((n) => n + 1));
 
   useEffect(() => {
     // 「前面に戻った」は 01 の前面復帰の同期（use-sleep-record-sync.ts）と同じく background → active だけ

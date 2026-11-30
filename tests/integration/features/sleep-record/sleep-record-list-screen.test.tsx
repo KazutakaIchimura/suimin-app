@@ -173,14 +173,11 @@ it.each([
     await app.open();
 
     for (const text of texts) expect(await app.screen.findByText(text)).toBeOnTheScreen();
-    // どの状態でも一覧を表示しているので、02 で足した「週・月の推移」ボタンも出る（02 の T043）。
-    // 03 で足したアラームの入口（予約なしの既定では「アラーム 未設定」）も出る（03 の T092）
-    const chartEntry = app.screen.getByRole('button', { name: '週・月の推移' });
+    // 03 で足したアラームの入口（予約なしの既定では「アラーム 未設定」）も出る（03 の T092）。
+    // 02 で足した「週・月の推移」ボタンは 04 で消した（下のタブで開く。04 の T026）
     const alarmEntry = await app.screen.findByRole('button', { name: 'アラーム 未設定' });
-    // ボタンは表のものだけ（数と名前が一致）。「週・月の推移」とアラームの入口は数えない
-    const guideButtons = app.screen
-      .queryAllByRole('button')
-      .filter((b) => b !== chartEntry && b !== alarmEntry);
+    // ボタンは表のものだけ（数と名前が一致）。アラームの入口は数えない
+    const guideButtons = app.screen.queryAllByRole('button').filter((b) => b !== alarmEntry);
     expect(guideButtons).toHaveLength(buttons.length);
     for (const name of buttons) expect(app.screen.getByRole('button', { name })).toBeOnTheScreen();
     expect(app.screen.queryByText(/睡眠データがありません/)).toBeNull();
@@ -585,80 +582,88 @@ it('ready で DB に睡眠があって同期中なら、行が出たまま上部
   });
 });
 
+// 04 の T026（設計書 docs/features/04_visual-design.md の I14-6）：グラフは下のタブ「推移」で開くので、
+// 一覧に「週・月の推移」ボタンを出さない。02 の T025・T026・T027・T047（ボタンが出る・出ない・並び）はこれに置き換えた
 const CHART_ENTRY = '週・月の推移';
 
-// 02 の T025
-it.each([
-  ['DB にシード S', true],
-  ['DB 空でモックも0件', false],
-] as const)('ready で %s のとき、「週・月の推移」ボタンが出る', async (_label, seeded) => {
-  const app = load();
-  if (seeded) {
+/** 「週・月の推移」がボタンとしても文字としても出ていない */
+function expectNoChartEntry(app: ReturnType<typeof load>) {
+  expect(app.screen.queryByRole('button', { name: CHART_ENTRY })).toBeNull();
+  expect(app.screen.queryByText(CHART_ENTRY)).toBeNull();
+}
+
+describe('04 の T026 一覧に「週・月の推移」ボタンが出ない', () => {
+  it('連携状態の取得中（読み込み中）', async () => {
+    const app = load();
+    const status = deferred<number>();
+    app.hk.getRequestStatusForAuthorization.mockReturnValueOnce(status.promise as never);
+
+    await app.open();
+
+    expect(await app.screen.findByText('読み込み中')).toBeOnTheScreen();
+    expectNoChartEntry(app);
+    status.resolve(1);
+  });
+
+  it('連携の案内あり（iOS の notDetermined）', async () => {
+    const app = load();
+    app.hk.getRequestStatusForAuthorization.mockResolvedValue(1 as never); // shouldRequest
+
+    await app.open();
+
+    expect(
+      await app.screen.findByRole('button', { name: 'ヘルスケアと連携する' }),
+    ).toBeOnTheScreen();
+    expectNoChartEntry(app);
+  });
+
+  it('ready で睡眠0件', async () => {
+    const app = load();
+
+    await app.open();
+
+    expect(await app.screen.findByText(/^睡眠データがありません。/)).toBeOnTheScreen();
+    expectNoChartEntry(app);
+  });
+
+  it('ready でシード S', async () => {
+    const app = load();
     seedS(mockTestDb.sqlite);
     app.hk.queryCategorySamples.mockResolvedValue(sIosSamples() as never);
-  }
 
-  await app.open();
+    await app.open();
 
-  if (seeded) await expectSList(app);
-  else expect(await app.screen.findByText(/睡眠データがありません。/)).toBeOnTheScreen();
-  expect(app.screen.getByRole('button', { name: CHART_ENTRY })).toBeOnTheScreen();
-});
+    expect(await app.screen.findByText('11月25日（水）')).toBeOnTheScreen();
+    expectNoChartEntry(app);
+  });
 
-// 02 の T047
-it('「週・月の推移」ボタンは案内のボタンより上にある', async () => {
-  const app = load('android');
-  app.hc.getGrantedPermissions.mockResolvedValue([]);
-  // 一覧を表示している状態にする（「週・月の推移」は一覧の表示中だけ出る）
-  seedS(mockTestDb.sqlite);
+  it('一覧の読み取りの失敗', async () => {
+    const app = load();
+    app.hk.getRequestStatusForAuthorization.mockResolvedValue(1 as never); // shouldRequest
+    await app.store.getState().refreshAccess();
+    mockTestDb.close();
+    const { createElement } = require('react') as typeof import('react');
+    const { SleepRecordListScreen } =
+      require('@/features/sleep-record/sleep-record-list-screen') as typeof import('@/features/sleep-record/sleep-record-list-screen');
+    const { render } =
+      require('@testing-library/react-native') as typeof import('@testing-library/react-native');
 
-  await app.open();
+    await render(createElement(SleepRecordListScreen));
 
-  await expectSList(app);
-  const buttons = app.screen.getAllByRole('button');
-  const indexOf = (name: string) => buttons.indexOf(app.screen.getByRole('button', { name }));
-  expect(indexOf(CHART_ENTRY)).toBeLessThan(indexOf('ヘルスコネクトと連携する'));
-  expect(indexOf(CHART_ENTRY)).toBeLessThan(indexOf('設定を開く'));
-});
-
-// 02 の T026
-it('連携状態の取得中（読み込み中）は「週・月の推移」ボタンが出ない', async () => {
-  const app = load();
-  const status = deferred<number>();
-  app.hk.getRequestStatusForAuthorization.mockReturnValueOnce(status.promise as never);
-
-  await app.open();
-
-  expect(await app.screen.findByText('読み込み中')).toBeOnTheScreen();
-  expect(app.screen.queryByRole('button', { name: CHART_ENTRY })).toBeNull();
-  status.resolve(1);
-});
-
-// 02 の T027
-it('一覧の読み取りに失敗したときは「週・月の推移」ボタンが出ない', async () => {
-  const app = load();
-  app.hk.getRequestStatusForAuthorization.mockResolvedValue(1 as never); // shouldRequest
-  await app.store.getState().refreshAccess();
-  mockTestDb.close();
-  const { createElement } = require('react') as typeof import('react');
-  const { SleepRecordListScreen } =
-    require('@/features/sleep-record/sleep-record-list-screen') as typeof import('@/features/sleep-record/sleep-record-list-screen');
-  const { render } =
-    require('@testing-library/react-native') as typeof import('@testing-library/react-native');
-
-  await render(createElement(SleepRecordListScreen));
-
-  expect(await app.screen.findByText('睡眠データを読み込めませんでした')).toBeOnTheScreen();
-  expect(app.screen.queryByRole('button', { name: CHART_ENTRY })).toBeNull();
-  mockTestDb.reopen();
+    expect(await app.screen.findByText('睡眠データを読み込めませんでした')).toBeOnTheScreen();
+    expect(app.screen.getByRole('button', { name: '再試行' })).toBeOnTheScreen();
+    expectNoChartEntry(app);
+    mockTestDb.reopen();
+  });
 });
 
 // ---- 03 スマートアラーム：一覧の上の枠（設計書 docs/features/03_smart-alarm.md の I4） ----
 const ALARM_ENTRY = 'アラーム 未設定';
 
-// 03 の T090
-it('アラームの入口が「週・月の推移」より上に出る', async () => {
-  const app = load();
+// 03 の T090（04 で「週・月の推移」を消したので、案内のボタンより上にあることを確かめる形に直した）
+it('アラームの入口が案内のボタンより上に出る', async () => {
+  const app = load('android');
+  app.hc.getGrantedPermissions.mockResolvedValue([]);
   seedS(mockTestDb.sqlite);
 
   await app.open();
@@ -667,7 +672,7 @@ it('アラームの入口が「週・月の推移」より上に出る', async (
   const entry = await app.screen.findByRole('button', { name: ALARM_ENTRY });
   const buttons = app.screen.getAllByRole('button');
   expect(buttons.indexOf(entry)).toBeLessThan(
-    buttons.indexOf(app.screen.getByRole('button', { name: CHART_ENTRY })),
+    buttons.indexOf(app.screen.getByRole('button', { name: 'ヘルスコネクトと連携する' })),
   );
 });
 
@@ -682,9 +687,10 @@ it('一覧の「読み込み中」の間も、入口が「読み込み中」よ�
   expect(await app.screen.findByText('読み込み中')).toBeOnTheScreen();
   expect(await app.screen.findByRole('button', { name: ALARM_ENTRY })).toBeOnTheScreen();
   // 要素の順：画面の文字を出てくる順に並べると、入口の文字が「読み込み中」より前
+  // （04 で入口の文字を小さな名前「アラーム」と値「未設定」に分けたので、小さな名前の位置で比べる）
   const texts = app.screen.queryAllByText(/.+/).map((t) => t.props.children);
-  expect(texts.indexOf(ALARM_ENTRY)).toBeGreaterThanOrEqual(0);
-  expect(texts.indexOf(ALARM_ENTRY)).toBeLessThan(texts.indexOf('読み込み中'));
+  expect(texts.indexOf('アラーム')).toBeGreaterThanOrEqual(0);
+  expect(texts.indexOf('アラーム')).toBeLessThan(texts.indexOf('読み込み中'));
 
   // 「読み込み中」から一覧に変わる前と後で、予定の読み取りの回数が増えない（入口が作り直されない）
   const reads = app.alarm.alarmMock().getAlarmOccurrencesAsync;
@@ -743,6 +749,5 @@ it('一覧の部品を header なしで描画すると、今の表示のまま�
   await render(createElement(SleepRecordListScreen));
 
   await expectSList(app);
-  expect(app.screen.getByRole('button', { name: CHART_ENTRY })).toBeOnTheScreen();
   expect(app.screen.queryByRole('button', { name: /^アラーム/ })).toBeNull();
 });

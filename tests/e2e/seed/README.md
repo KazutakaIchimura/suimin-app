@@ -16,7 +16,7 @@
 | `../subflows/reset-app.yaml`                                    | 本体のデータを消して起動し直し、睡眠の読み取りの許可を `READ_SLEEP`（`allow`／`deny`）にする                                               |
 | `../subflows/restore.yaml`                                      | 後始末（シードを「数日分」に、読み取りを許可に戻す）                                                                                       |
 | `../sleep-flow.yaml`・`../deny-android.yaml`・`../no-data.yaml` | Android のフロー（E1・E2・E3）                                                                                                             |
-| `../chart-flow.yaml`                                            | Android のフロー（02 の E4。一覧から「週・月の推移」を開き、最新日の詳細へ）                                                               |
+| `../chart-flow.yaml`                                            | Android のフロー（02 の E4。タブの「推移」を開き、最新日の詳細へ）                                                                         |
 | `../alarm-flow.yaml`・`../alarm-ring.yaml`                      | Android のフロー（03 の E5・E6。アラームの設定と解除、鳴動の停止とスヌーズ）。準備と後始末に `subflows/clear-alarm.yaml`                   |
 | `../deny-ios.yaml`                                              | iOS のフロー（E2。まだ実行しない）                                                                                                         |
 
@@ -69,6 +69,12 @@ maestro test --include-tags=android tests/e2e
   - 停止のあとアプリを開き直したとき「アラームは設定されていません」になるか（鳴ったあとの予定の `phase`。設計書 3.6）。落ちたら止めて相談する
   - スヌーズを押したとき、`launchUri` なしでアプリの最初の画面が開き、アラームの画面へ移るか（設計書 3.6）
   - `clearState: true` のあとに、ライブラリのアラーム（端末の中のネイティブの保存先）が残るか。残っても `clear-alarm.yaml` で解除する
+- 04 の見た目と下のタブ（04 の 3.6・3.9）
+  - タブの「推移」「記録」を `tapOn` で押せるか（ネイティブのタブのラベルが Maestro から文字で見えるか）。見えなければ、タブの位置か id で押す形に変える
+  - 見えていないタブの画面（作られたまま残る）の文字に `assertVisible`・`tapOn` が当たらないか。当たるなら `id` で探す形に直す
+  - 候補のカード（読み上げの文字「5:48 4サイクル（6時間14分後）」）に `tapOn: '.*4サイクル（.*後）'` と `copyTextFrom` が当たるか。`copyTextFrom` が分けた文字（「5:48」だけなど）を写すなら、`seed/first-time.js` の取り出し方を直す
+  - 入口（`id: smart-alarm-entry`）の `text:` に、読み上げの文字（「アラーム 11月29日（日） 5:48」）が当たるか
+  - `alarm-ring.yaml` の `assertVisible: '次のアラーム .*（スヌーズ）'` が、まとめた読み上げの要素に当たるか。当たらなければ `id` で探して文字を確かめる形に直す
 
 ## iOS
 

@@ -5,7 +5,7 @@ process.env.RNTL_SKIP_AUTO_CLEANUP = 'true';
 import { captureLogs } from '../../helpers/capture-logs';
 import { deferred, flushPromises } from '../../helpers/deferred';
 import { cleanupApp, loadApp, warmUpApp, type LoadedApp } from '../../helpers/load-app';
-import { cIosSamples, seedC } from '../../helpers/seed-s';
+import { cIosSamples, seedC, seedS, sIosSamples } from '../../helpers/seed-s';
 import { createTestDb, type TestDb } from '../../helpers/test-db';
 /* eslint-enable import/first */
 
@@ -19,6 +19,12 @@ jest.mock('react-native-health-connect', () =>
 );
 let mockTestDb: TestDb;
 jest.mock('@/lib/db', () => ({ getDb: () => mockTestDb.db }));
+// OS のライト・ダークの設定（OS から来る値なので差し替える。04 の T093・T094）。既定はライト
+let mockScheme: 'light' | 'dark' = 'light';
+jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
+  __esModule: true,
+  default: () => mockScheme,
+}));
 
 // 各テストで expo-router ごと読み込み直すため、1件にかかる時間の上限を既定（5秒）より上げる
 jest.setTimeout(15000);
@@ -36,9 +42,10 @@ function withSeedC(app: LoadedApp) {
 
 /** 平均の3つの文字列が出ていることを確かめる */
 async function expectAverage(app: LoadedApp, total: string, bed: string, wake: string) {
-  expect(await app.screen.findByText(`平均 ${total}`)).toBeOnTheScreen();
-  expect(app.screen.getByText(`就寝 ${bed}`)).toBeOnTheScreen();
-  expect(app.screen.getByText(`起床 ${wake}`)).toBeOnTheScreen();
+  // 04 で平均を小さな名前と値に分けたので、読み上げの文字（今の1本の文字）で探す
+  expect(await app.screen.findByLabelText(`平均 ${total}`)).toBeOnTheScreen();
+  expect(app.screen.getByLabelText(`就寝 ${bed}`)).toBeOnTheScreen();
+  expect(app.screen.getByLabelText(`起床 ${wake}`)).toBeOnTheScreen();
 }
 
 /**
@@ -79,13 +86,16 @@ afterEach(async () => {
   mockTestDb.destroy();
 });
 
-// T028
-it('一覧の「週・月の推移」を押すと /chart へ移り、今週の見出しと平均が出る', async () => {
+// T028（04 で「週・月の推移」ボタンを消し、下のタブ「推移」で開くようにしたので、タブの移動で /chart へ移る形に直した）
+it('一覧から推移のタブへ移ると /chart になり、今週の見出しと平均が出る', async () => {
   const app = loadApp();
   withSeedC(app);
   await app.open();
+  await app.screen.findByTestId('sleep-record-list');
 
-  await app.rntl.fireEvent.press(await app.screen.findByRole('button', { name: '週・月の推移' }));
+  await app.rntl.act(async () =>
+    (require('expo-router') as typeof import('expo-router')).router.navigate('/chart'),
+  );
 
   expect(await app.screen.findByText(WEEK_TITLE)).toBeOnTheScreen();
   expect(app.screen).toHavePathname('/chart');
@@ -260,7 +270,7 @@ it('期間に睡眠がなければ「この期間の睡眠データはありま�
 
   expect(await app.screen.findByText('11月9日（月）〜11月15日（日）')).toBeOnTheScreen();
   expect(app.screen.getByText('この期間の睡眠データはありません')).toBeOnTheScreen();
-  expect(app.screen.queryByText(/^平均/)).toBeNull();
+  expect(app.screen.queryByLabelText(/^平均/)).toBeNull();
   expect(dayButtons(app)).toEqual([]);
 });
 
@@ -294,7 +304,7 @@ it('期間に今日より後の睡眠しかなければ「この期間の睡眠�
 
   expect(await app.screen.findByText(WEEK_TITLE)).toBeOnTheScreen();
   expect(app.screen.getByText('この期間の睡眠データはありません')).toBeOnTheScreen();
-  expect(app.screen.queryByText(/^平均/)).toBeNull();
+  expect(app.screen.queryByLabelText(/^平均/)).toBeNull();
   expect(dayButtons(app)).toEqual([]);
   expect(app.screen.getByRole('button', { name: '前の週' })).toBeDisabled();
   expect(app.screen.getByRole('button', { name: '次の週' })).toBeDisabled();
@@ -508,4 +518,57 @@ it.each([
   ]) {
     expect(app.screen.queryByText(text)).toBeNull();
   }
+});
+
+// ---- 04 推移の見た目（設計書 docs/features/04_visual-design.md のテストリスト 手順6、I14-4・I14-5）----
+describe('04 推移の見た目', () => {
+  afterEach(() => {
+    mockScheme = 'light';
+  });
+
+  /** シード S を DB に入れ、ネイティブの読み取りも同じ睡眠を返すようにする */
+  function withSeedS(app: LoadedApp) {
+    seedS(mockTestDb.sqlite);
+    app.hk.queryCategorySamples.mockResolvedValue(sIosSamples() as never);
+  }
+
+  // T092
+  it('平均は3つのカードで、読み上げの文字は今のまま、中に小さな名前と値が出る', async () => {
+    const app = loadApp();
+    withSeedS(app);
+    await app.open('/chart');
+    expect(await app.screen.findByText(WEEK_TITLE)).toBeOnTheScreen();
+
+    for (const [name, value] of [
+      ['平均睡眠', '7時間21分'],
+      ['就寝', '23:07'],
+      ['起床', '6:23'],
+    ]) {
+      const label = `${name === '平均睡眠' ? '平均' : name} ${value}`;
+      const card = await app.screen.findByLabelText(label);
+      expect(app.rntl.within(card).getByText(name)).toBeOnTheScreen();
+      expect(app.rntl.within(card).getByText(value)).toBeOnTheScreen();
+    }
+  });
+
+  it.each([
+    ['light', '#4F5BD5', '#8E7CC3'],
+    ['dark', '#8FA2FF', '#B9A6F0'],
+  ] as const)(
+    'T093・T094 %s の設定では、描画の部品に配色の棒・帯の色が渡る',
+    async (scheme, bar, band) => {
+      mockScheme = scheme;
+      const app = loadApp();
+      withSeedS(app);
+      const { SleepRecordChartCanvas } =
+        require('@/features/sleep-record/sleep-record-chart-canvas') as typeof import('@/features/sleep-record/sleep-record-chart-canvas');
+
+      await app.open('/chart');
+
+      expect(await app.screen.findByText(WEEK_TITLE)).toBeOnTheScreen();
+      const props = propsOf(app, SleepRecordChartCanvas);
+      expect(props.barColor).toBe(bar);
+      expect(props.bandColor).toBe(band);
+    },
+  );
 });

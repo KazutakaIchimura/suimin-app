@@ -1,14 +1,17 @@
 # アラームを全部解除する（03 の E5・E6 の準備と後始末。設計書 docs/features/03_smart-alarm.md の 5「E2E」）。
 # どの画面で呼ばれても一覧から始めるよう、アプリを開き直す（データは消さない）。
-# 一覧の入口からアラームの画面を開き、「解除」があれば押して「アラームは設定されていません」になるまで待ち、一覧へ戻る
+# 一覧の入口からアラームの画面を開き、「解除」があれば押して「アラームは設定されていません」になるまで待ち、一覧へ戻る。
+# 04 で入口を id で待って押し、一覧へはタブの「記録」を押して戻る形に直した（04 のテストリスト T101）
 appId: dev.suimin.app
 ---
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
-    visible: 'アラーム.*'
+    visible:
+      id: smart-alarm-entry
     timeout: 60000
-- tapOn: 'アラーム.*'
+- tapOn:
+    id: smart-alarm-entry
 - runFlow:
     when:
       visible: 解除
@@ -17,4 +20,4 @@ appId: dev.suimin.app
 - extendedWaitUntil:
     visible: アラームは設定されていません
     timeout: 30000
-- back
+- tapOn: 記録

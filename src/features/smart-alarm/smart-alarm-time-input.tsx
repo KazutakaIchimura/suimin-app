@@ -2,11 +2,17 @@
 // Android はピッカーを出すとダイアログになり、選ぶか閉じると `onChange` が呼ばれる。iOS もここで閉じる
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { useState } from 'react';
-import { Pressable, Text } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
+
+import { AppText } from '@/lib/ui/app-text';
 
 type Props = {
-  /** ボタンの文字（例：「就寝予定 23:34」） */
+  /** 行の左に出す名前（例：「就寝予定」。04 の 3.4） */
+  name: string;
+  /** 読み上げの文字（例：「就寝予定 23:34」） */
   label: string;
+  /** 行の右に出す時刻（例：「23:34」） */
+  time: string;
   /** ピッカーに出す時刻（UNIX ミリ秒） */
   value: number;
   /** ピッカーの `testID` */
@@ -14,7 +20,7 @@ type Props = {
   onPick: (hour: number, minute: number) => void;
 };
 
-export function SmartAlarmTimeInput({ label, value, testID, onPick }: Props) {
+export function SmartAlarmTimeInput({ name, label, time, value, testID, onPick }: Props) {
   const [open, setOpen] = useState(false);
   const onChange = (event: DateTimePickerEvent, date?: Date) => {
     setOpen(false);
@@ -26,8 +32,12 @@ export function SmartAlarmTimeInput({ label, value, testID, onPick }: Props) {
         accessibilityRole="button"
         accessibilityLabel={label}
         onPress={() => setOpen(true)}
+        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
-        <Text>{label}</Text>
+        <AppText>{name}</AppText>
+        <AppText variant="number" color="primary">
+          {time}
+        </AppText>
       </Pressable>
       {open && (
         <DateTimePicker
@@ -41,3 +51,13 @@ export function SmartAlarmTimeInput({ label, value, testID, onPick }: Props) {
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  row: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  pressed: { opacity: 0.7 },
+});
