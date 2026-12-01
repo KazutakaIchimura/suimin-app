@@ -5,6 +5,7 @@
   "dependencies": {
     "@kingstinct/react-native-healthkit": "^16.2.0",
     "@react-native-community/datetimepicker": "9.2.1",
+    "@sentry/react-native": "~8.28.1",
     "@shopify/react-native-skia": "2.14.0",
     "drizzle-orm": "^0.45.4",
     "expo": "~58.0.26",
