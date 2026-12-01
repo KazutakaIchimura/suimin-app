@@ -52,6 +52,7 @@
 | 端末の情報（機種・OS の版・言語・タイムゾーン・画面・メモリなど。SDK の既定の `contexts`）・アプリの版 | 送る（SDK の既定）。ただし端末名（`contexts.device.name`）は消す | 端末ごとの不具合を切り分けるのに要る。睡眠データを含まない。端末名は持ち主の名前が入りうる（人間の判断） |
 | イベント・パンくずの時刻 | 送る（伏せられない） | 人間の判断（3.1）。睡眠データそのものではない |
 | IP アドレス・ユーザーの情報 | 送らない（`sendDefaultPii: false`、`beforeSend` で `user`・`request` を消す） | 要らない。アカウントのないアプリで、ユーザーの ID も持たない |
+| 接続元 IP から Sentry のサーバーが出す位置（`user.geo` の国・都市） | 送らない（Sentry のプロジェクト設定「Prevent Storing of IP Addresses」をオンにする。アプリのコードでは止められない） | 実機の確認（3.7）で、IP は保存されていないのに国・都市が付いていると分かった。要らない（人間の判断、2026-12-01） |
 | セッション（起動のたびの利用状況。release health） | 送らない（`enableAutoSessionTracking: false`） | エラーが起きなくても起動のたびに送られ、改めた要件の「エラーが起きたときに送る情報」に入らない。クラッシュしなかった割合は今回要らない（人間が了承） |
 | console のパンくず | 送らない | ライブラリの警告など、中身を制御できない文字列が入る。`logger` のパンくずは別に足す（下記） |
 | タップのパンくず | 送らない | 押した部品のラベルが入りうる。一覧のラベルには睡眠の時刻（例「就寝 23:10」）が入る |
@@ -69,7 +70,9 @@
    - `/` 区切りの日付（例 `2026/11/25`、`2026/1/5`）と、年のない月日（例 `11/25`、`1/5`。数字1〜2桁の `/` 区切り）
    - 年のない月日・時刻は、前後が数字でないときだけ当てる（`12/345`・`123:45` のように片側が3桁以上の数字の一部は伏せない。`1[date]5` のような途中の置き換えを作らない）
    - 時刻 `H:MM`・`HH:MM`・`HH:MM:SS`（例 `7:05`、`23:10`、`23:10:05`）。時・分の範囲（`24:00`・`99:99`）は見ない。当てすぎても調べる手がかりが少し減るだけで、伏せ漏れより安全なため
-   - `Date.prototype.toString()` の形（`Wed Nov 25 2026 ...`）は伏せない。このアプリのコードは日時を文言に入れるときにこの形を使わないため（ISO か `HH:MM`）
+   - `/` 区切りの月日の後ろに4桁の年が続く形（`11/25/2026`。英語の `toLocaleString` の形）は、年まで1つの `[date]` にする。年が4桁でないときは月日だけを伏せる（`11/25/20261` → `[date]/20261`。自分で決めた）
+   - 英語の月名の日付（`Date.prototype.toString()`・`toDateString()`・`toUTCString()` の形）：`Nov 25`・`Nov 25 2026`・`Nov 25, 2026`・`25 Nov 2026`。前に曜日（`Wed`・`Wed,`・`Wednesday`）があれば曜日ごと1つの `[date]` にする。月名は英語の略称（`Jan`〜`Dec`、`Sept`）と正式名（`November` など）で、大文字始まり。単語の一部（`Decimal`・`Mayday`・`xMay`）は当てない（前後が英数字のときは当てない）。日は1〜2桁、年は4桁で、日の前後が数字のときは当てない（`Nov 123`・`125 Nov 2026` は伏せない）。年が4桁でない（後ろに数字が続く）ときは年を含めず月日だけ伏せる（`Nov 25 20261` → `[date] 20261`）。日が先で年のない形（`25 Nov`）も伏せる。すべて大文字（`NOV 25`）は伏せない（日付の関数はこの形を作らないため。自分で決めた）。日のない形（`Nov 2026`）は伏せない（特定の夜を示さないため。自分で決めた）。時刻の部分は下の時刻の決まりで伏せる（例 `Wed Nov 25 2026 23:10:00 GMT+0900 (Japan Standard Time)` → `[date] [date] GMT+0900 (Japan Standard Time)`）
+   - 日本語の日付・時刻・長さ：`2026年11月25日`・`11月25日`、`23時10分`・`23時`、`7時間32分`・`7時間`・`32分` を `[date]` にする（睡眠の時刻・睡眠時間の書き方）。`年` は4桁、`月`・`日`・`時` は1〜2桁で、前が数字のときは当てない（`123時`・`123月5日`・`11月123日` は伏せない）。`年` が4桁でないときは月日だけを伏せる（`26年11月25日` → `26年[date]`。自分で決めた）。`時間`・`分` は長さなので桁数を問わず伏せる（`123分` も伏せる）。当てすぎ（`5分おき` の `5分` など）は許す（自分で決めた）
 3. 10桁以上の数字の並びを `[number]` に置き換える（エポックミリ秒・秒の時刻）
 - 9桁以下の数字は残す（例「Unknown Health Connect SDK status: 3」の `3`）
 - 当てすぎは許す：requestId（UUID）の中の数字の並び・`H:MM` に見える部分なども伏せうる。調べる手がかりが少し減るだけで、伏せ漏れより安全なため
@@ -79,12 +82,13 @@
 #### 送るエラーの作り直し（純粋関数）
 - `logger.error` から送るエラーは、そのまま渡さず、次の値だけを写した新しい `Error` に作り直す
   - `name`（種類）・`message`（文言。伏せる前の値。伏せるのは `beforeSend`）
-  - `stack`：1行ずつ見て、スタックの行（先頭の空白を除いて `at ` で始まり、`:<行>:<列>` または `:<行>:<列>)` で終わる行）はそのまま写し、それ以外の行（Hermes のスタックの1行目の `<種類>: <文言>` と、文言が改行を含むときの続きの行。文言に `params:` が入りうる）には文言と同じ伏せ方をかける。スタックの行を伏せないのは、行:列 の `12:34` を時刻として伏せてしまわないため
+  - `stack`：1行ずつ見て、スタックの行（先頭の空白を除いて `at ` で始まり、`(<場所>:<行>:<列>)` で終わる行か、`at <場所>:<行>:<列>` だけの行。`<場所>` は `/` か `.` を含む（`index.bundle`・`/path/file.js`・`http://...`）。`at 07:30:00`・`at 2026-11-25T23:10:00` のように場所が `/`・`.` を含まない行はスタックの行とみなさない）はそのまま写し、それ以外の行（Hermes のスタックの1行目の `<種類>: <文言>` と、文言が改行を含むときの続きの行。文言に `params:` が入りうる）には文言と同じ伏せ方をかける。スタックの行を伏せないのは、行:列 の `12:34` を時刻として伏せてしまわないため
   - 文言の続きの行がたまたまスタックの行の形（`at ... :12:34)`）になっていると伏せ漏れになる。このアプリの文言にこの形はないので許す
   - `cause` があれば、同じ作り直しを3段まで行って付ける（Drizzle の `DrizzleQueryError` の原因＝SQLite の「NOT NULL constraint failed」などは調べる手がかりになる）。4段目からは付けない
 - 作り直すのは Error の形のもの（`logger` と同じく、`name` と `message` がどちらも文字列）。それ以外（文字列・数値・ただのオブジェクト・`null`）は、中身を写さず `name`（`logger` の処理の名前）を文言にした `Error` を作る
   - 理由：`captureException` は、渡したエラーのほかの値や、Error でないオブジェクトの中身を送りうる。作り直せば、送られるのは上の値だけになる
 - 元のエラーが `stack` を持たないとき、および Error でない値から作ったとき（`fallbackName` の `Error`）は、`stack` を消す（`new Error()` が自動で持つ、送る処理の中を指すスタックを送らない。原因の場所と取り違えないため）
+- `stack` は代入ではなく、自分のキーとして定義する（`Object.defineProperty`）。消すときは `delete` のあと、まだ値が読めれば `undefined` を自分のキーとして定義する（Hermes では `stack` を `Error.prototype` のアクセサで出している可能性があり、そのとき `delete` が効かず、代入が例外になりうるため。Jest（Node）では見分けられないので 3.7 で確かめる）
 - 作り直す途中で例外が起きたとき（`name`・`message`・`stack`・`cause` を読むと例外を投げる値・Proxy など）は、例外を投げず、`fallbackName` を文言にした `Error` を返す（中身を写さない）
 - Sentry の `extraErrorDataIntegration`（エラーのほかの値を集める）は足さない（React Native の既定の一覧にない。ドキュメントで確認）
 
@@ -107,8 +111,9 @@
 - 理由：サービス層は `logger` を import している。`logger` が Sentry（中で `react-native` を読む）を直接 import すると、サービス層が間接に `react-native` に依存する（architecture.md「サービス層・リポジトリ層は `react-native` を import しない」の趣旨に反する）。登録の形なら `logger` は今までどおり React・React Native に依存しない
 
 #### 起動
-- Sentry は、DSN（環境変数 `EXPO_PUBLIC_SENTRY_DSN`）があるときだけ起動する。ないときは `Sentry.init` を呼ばない（`enabled: false` でも負荷が残るとドキュメントにあるため）
+- Sentry は、DSN（環境変数 `EXPO_PUBLIC_SENTRY_DSN`）があるときだけ起動する。前後の空白を除くと空になるときも起動しない（`.env.local` の書き損じで、起動したことになるのに何も届かない状態を作らない）。`init` には前後の空白を除いた値を渡す。ないときは `Sentry.init` を呼ばない（`enabled: false` でも負荷が残るとドキュメントにあるため）
 - 起動はアプリの最初の描画より前（`src/app/_layout.tsx` の読み込み時）に1回だけ行う。`startErrorReport` が2回呼ばれたときは、1回目に起動できた（`initErrorReport` が真を返した）なら2回目以降は何もしない（Sentry を起動し直さない）。1回目に起動しなかったときは、2回目も同じ決まりで起動を試みる（実際の呼び出しは1回だけ）
+- `init` が途中まで進んで（グローバルの受け口を入れてから）例外を投げると、次の試みで二重に起動しうる。実際の呼び出しは `error-report-init.ts` の1回だけなので起きない前提とする。`startErrorReport` を2か所以上から呼ぶようにするなら見直す
 - `release`・`dist` は SDK・設定プラグインの既定に任せる（EAS Build で自動で付く）
 
 ### 3.3 Sentry の設定（`Sentry.init` に渡すもの）
@@ -122,8 +127,8 @@
 | `integrations` | 既定の一覧から名前が `Breadcrumbs` のものを外し、`Sentry.breadcrumbsIntegration({ console: false, xhr: false, fetch: false, sentry: false })` を足す（関数で既定の一覧を受け取って返す形） | console・通信のパンくずを送らない（React Native の `breadcrumbsIntegration` のキーは `console`・`fetch`・`xhr`・`sentry`） |
 | `enableAutoBreadcrumbTracking`・`enableNetworkBreadcrumbs`（iOS） | `false` | ネイティブ側の端末の出来事・通信のパンくずを送らない |
 | `enableNetworkEventBreadcrumbs`・`enableActivityLifecycleBreadcrumbs`・`enableAppLifecycleBreadcrumbs`・`enableSystemEventBreadcrumbs`・`enableAppComponentBreadcrumbs`（Android） | `false` | 同上。iOS・Android のこれらの設定は React Native の Options のページに載っている（JS の `init` に渡す設定として）。効いているかは 3.7 で確かめる |
-| `beforeBreadcrumb` | 分類が `log`（`logger` が足したもの）以外は捨て、`log` は `message`・`data` を伏せて返す（`filterBreadcrumb`） | 上の設定の取りこぼしを防ぐ二重の守り。ネイティブ側のパンくずに効くかはドキュメントに記載なし。伏せて返したものがネイティブ側へ写る |
-| `beforeSend` | 文言・追加の情報・パンくずの値を伏せる。分類 `log` 以外のパンくずを消す。`user`・`request` を消す（下記） | 送る前に端末の中で伏せる。ネイティブ側のタップ・画面の移動のパンくずを止める設定名がドキュメントにないため、ここで消す |
+| `beforeBreadcrumb` | 分類が `log`（`logger` が足したもの）以外は捨て、`log` は `message`・`data` を伏せて返す（`filterBreadcrumb`） | 上の設定の取りこぼしを防ぐ二重の守り。ネイティブ側のパンくずに効くかはドキュメントに記載なし。伏せて返したものがネイティブ側へ写る。伏せる処理が例外を投げたら `null` を返して捨てる |
+| `beforeSend` | 文言・追加の情報・パンくずの値を伏せる。分類 `log` 以外のパンくずを消す。`user`・`request` を消す（下記） | 送る前に端末の中で伏せる。ネイティブ側のタップ・画面の移動のパンくずを止める設定名がドキュメントにないため、ここで消す。伏せる処理が例外を投げたら `null` を返して送らない（SDK は `beforeSend` が例外を投げると、その理由を `beforeSend` を通らない別のイベントとして送り、端末名などが伏せずに届くため。`@sentry/core` の `client.js` の `_processEvent`） |
 | `enableAutoSessionTracking` | `false` | 3.2 の表（セッションを送らない） |
 | `attachScreenshot` / `attachViewHierarchy` | `false` を明示して渡す（既定も `false`） | 画面に睡眠データが出ている。既定が変わっても送らないよう明示する |
 | `tracesSampleRate` / `profilesSampleRate` / `replaysSessionSampleRate` / `replaysOnErrorSampleRate` | 指定しない（無効） | 3.2 |
@@ -134,10 +139,14 @@
 - パンくず：`event.breadcrumbs` のうち分類が `log` でないものを消す。残したものは `message` を伏せ、`data` の値を下の「値の伏せ方」で伏せる
 - 追加の情報：`event.extra` の値を「値の伏せ方」で伏せる（SDK が Error でない値の中身を入れたもの（`__serialized__` など）は、オブジェクトなので `[omitted]` になる）
 - `event.user`・`event.request` を消す
-- 値の伏せ方：文字列は文言と同じ伏せ方、数値・真偽値・`null` はそのまま、それ以外（オブジェクト・配列など）は `[omitted]`。値が `undefined`（キーがない）ものはそのまま（`[omitted]` を足さない）。パンくずの `data`・イベントの `extra` そのものが、ふつうのオブジェクトでない（文字列・数値・`null`・配列など）ときは、全体を `[omitted]` にする（中身の形が分からないため。配列の要素に時刻が入りうる）。`data`・`extra` のキーがないときは足さない
+- 値の伏せ方：文字列は文言と同じ伏せ方。数値は、絶対値が `1e9` 以上（整数部が10桁以上。エポック秒・ミリ秒の時刻。`Infinity` も含む）なら `[number]`、それ以外の数値（`NaN` を含む）・真偽値・`null` はそのまま（文言の10桁以上の数字と同じ扱いにそろえる）。それ以外（オブジェクト・配列など）は `[omitted]`。値が `undefined`（キーがない）ものはそのまま（`[omitted]` を足さない）。パンくずの `data`・イベントの `extra` そのものが、ふつうのオブジェクトでない（文字列・数値・`null`・配列など）ときは、全体を `[omitted]` にする（中身の形が分からないため。配列の要素に時刻が入りうる）。`data`・`extra` のキーがない・値が `undefined` のときはそのまま（足さない・`[omitted]` にしない）
+- 形の違う項目：`exception`・`contexts`・`contexts.device` がふつうのオブジェクトでない、`exception.values`・`breadcrumbs` が配列でないときは、その項目を `[omitted]` にする（中身の形が分からないので伏せずに残さない。`extra`・`data` と同じ扱い）。値が `undefined` のときはそのまま。`exception.values` の要素がふつうのオブジェクトでなければ、その要素を `[omitted]` にする。`breadcrumbs` の要素がふつうのオブジェクトでなければ消す。SDK はふつうこの形を渡さないが、伏せずに残す経路をなくす
 - `scrubEvent`・`filterBreadcrumb`・`scrubValues` は受け取ったものを書き換えず、新しいオブジェクトを返す（純粋関数。同じイベントを2回通しても結果が変わらないようにする）
 - 伏せる項目以外（パンくずの `level`・`timestamp`、イベントの `level`・`timestamp`・`tags`・ほかの `contexts` など）はそのまま写す
 - 伏せる途中で例外が起きた項目は `[omitted]` にする（伏せずに残さない）
+- 「ふつうのオブジェクト」は、`null` でも配列でもないオブジェクト（`Date`・クラスのインスタンス・`Object.create(null)` を含む）。写すのは自分のキーだけ（`Date` は自分のキーを持たないので `{}` になる）（自分で決めた）
+- `scrubEvent` の中で、パンくずの要素の `category` を読むと例外を投げるときは、項目単位の例外として `breadcrumbs` 全体を `[omitted]` にする（自分で決めた）
+- 受け取ったものそのものを読めないときは例外を投げる：`scrubEvent` はイベントのキーの一覧を取ると例外を投げるとき、`filterBreadcrumb` は渡したパンくずの `category` を読むと例外を投げるとき（`scrubEvent` の中のパンくずの要素は上のとおり項目単位で `[omitted]`）。そのとき `beforeSend`・`beforeBreadcrumb` は `null` を返す（上の表。自分で決めた）
 - `contexts.device.name`（端末名）を消す。ほかの `contexts`（端末・アプリの情報。SDK が作る）とタグ（`log.name` などの処理の名前）は伏せない
 
 ネイティブのクラッシュは `beforeSend` を通らない（ドキュメント）。そのため、ネイティブのクラッシュに付きうるものは、送る前ではなく作る時点で伏せる：`logger` のパンくずは足す時点で伏せ（`addLogBreadcrumb`・`beforeBreadcrumb`）、タグ・追加の情報はスコープに置かず1回の送信だけに付ける（3.4 の `reportError`・`reportMessage`）。ネイティブのクラッシュの文言はライブラリ・OS が作るもので、睡眠データが入る経路はない（JS の値を文言に入れて落とすコードはない）と判断する（自分で決めた）。ただしネイティブのクラッシュに付くパンくずは `beforeSend` で消せないため、上のネイティブ側の設定で止まっているかを実機で確かめる（3.7）。
@@ -184,7 +193,7 @@
 
 #### テスト
 - `tests/setup/error-report-mocks.js`（新規）：`@sentry/react-native` を、呼ばれた引数を記録するだけの偽物に差し替える（外部へ送るライブラリなので境界。testing.md）。`jest.config.js` の `setupFiles` に足す
-  - 偽物が持つもの：`init`・`captureException`・`captureMessage`・`addBreadcrumb`・`breadcrumbsIntegration`（受け取った設定を持つ印を返す）
+  - 偽物が持つもの：`init`・`captureException`・`captureMessage`・`addBreadcrumb`・`breadcrumbsIntegration`（受け取った設定を持つ印を返す）・`setTag`・`setExtra`（呼ばれないことを確かめるため。U7-3・U7-7。偽物にないと、呼んだときの例外を送る処理が飲み込み、確かめが空振りする）
   - 偽物は `beforeSend`・`beforeBreadcrumb` を呼ばない。テストでは `init` に渡された関数を取り出して呼ぶ
   - 同じファイルで `process.env.EXPO_PUBLIC_SENTRY_DSN` を消す（環境変数は OS から来る値なので境界。`_layout.tsx` を描く既存のテストで、端末の環境によって Sentry が起動したりしなかったりしないようにする）
   - Babel の変換が変換時に環境変数を値へ置き換えるなら、この消し方は効かない。手順1で「Jest で `error-report-init.ts` を読み込んでも `init` が呼ばれない」ことを、DSN を設定したシェルで `--no-cache` を付けて確かめる（変換のキャッシュが環境変数の変化を見ないことがあるため。効かないときは作業を止めて相談する）
@@ -204,7 +213,7 @@
   - 「外部サービス連携（要対応）」の Sentry の項目のうち「SDK の組み込み」を済みにする。MCP サーバーの接続は人間の作業として残し、接続が済んだら項目ごと消す
 - `.claude/rules/logging.md`：
   - 「`logger.error` はエラー監視（Sentry）へも送り、`info`・`warn` はパンくずとして足す。睡眠データを渡さない決まりは、Sentry へ送る値にもそのまま効く」を足す
-  - 規則3の例外：「エラー監視へ送る処理（`src/lib/error-report.ts` と、`logger` の中の送り先の呼び出し）の失敗は、記録も伝播もしない。送る処理がアプリの動作に関係せず、ログを出すと送信が繰り返しうるため」を足す
+  - 規則3の例外：「エラー監視へ送る処理（`src/lib/error-report.ts`、送る前に伏せる `src/lib/error-report-scrub.ts`、`logger` の中の送り先の呼び出し）の失敗は、記録も伝播もしない。伏せる処理は失敗したら伏せる側（`[omitted]`・`fallbackName` のエラー）に倒す。送る処理がアプリの動作に関係せず、ログを出すと送信が繰り返しうるため」を足す
 - `.claude/rules/testing.md`：「骨抜き禁止」の境界に「外部へ送るライブラリ（例：エラー監視の `@sentry/react-native`）。Jest では呼ばれた引数を記録するだけの偽物に差し替えてよい。送る前に伏せる処理は本物を通し、届くことは実機で確かめる」を足す（02 で victory-native を足したのと同じ扱い）
 - `.claude/rules/architecture.md`：「`_layout.tsx` は描画するだけ」の例外として、「最初の描画より前に動かす必要がある起動の部品（例：エラー監視の起動 `@/lib/error-report-init`）は、副作用のための import 1行で読み込んでよい。処理は `src/lib/` の部品に書き、`_layout.tsx` には import だけを書く」を足す
 - これらはアプリの機能に関わる要件・ルールの変更なので、この設計書と同じブランチでコミットする（chore に分けない）
@@ -216,6 +225,8 @@
 - 開発ビルド・リリースビルドで、未処理の例外・`logger.error`・ネイティブのクラッシュが届き、スタックが元のコードの位置で読めるか（ソースマップ）
 - 届いたイベントに、睡眠の時刻・一覧のラベル・URL の起床日・端末名が入っていないか（パンくず・文言・追加の情報・端末の情報を Sentry の画面で目で見る）。特にネイティブのクラッシュ（`beforeSend` を通らない）に付くもの：ネイティブ側のパンくず、JS で足した `logger` のパンくず（伏せてあるか）、端末名、タグ・追加の情報が残っていないか。届いていたら 3.1 の判断に従う
 - セッションが送られていないか（Sentry の Releases の画面にセッションの数が出ないか）
+- Error でない値（文字列など）を `logger.error` に渡したとき、届いたイベントのエラーにスタックが付いていないか（Hermes で `stack` を消せているか。3.2）。Error を渡したとき、種類・文言・スタックが残っているか（`stack` の定義し直しが Hermes で例外にならず、`fallbackName` に倒れていないか）
+- Sentry のプロジェクト設定で、サーバー側の守り（Security & Privacy の「Data Scrubber」と「Prevent Storing of IP Addresses」）が有効か。IP の設定をオンにしたあと、届いたイベントに `user.geo`（接続元 IP から出す国・都市）が付かないか
 - 描画中のエラー（`wrap` なし）が届くか
 - DB の失敗（制約違反など。確かめるための一時的な変更で起こし、コミットしない）が届き、expo-sqlite のエラーの文言・追加の情報に睡眠の時刻が入っていないか（3.2 の事実を expo-sqlite で確かめる）
 - `SENTRY_AUTH_TOKEN` がない EAS Build が失敗しないか（失敗するなら `SENTRY_DISABLE_AUTO_UPLOAD=true` を足すか決める）
@@ -240,25 +251,29 @@
   - U1-4 10桁以上の数字を `[number]` にし、9桁以下は残す（境界：9桁・10桁）
   - U1-5 何も当たらない文言はそのまま（「Unknown Health Connect SDK status: 3」）
   - U1-6 空文字・文字列でない値はそのまま返す
+  - U1-7 英語の月名の日付（曜日つき・年つき・日が先）、`/` 区切りの月日に続く4桁の年、日本語の日付・時刻・長さを `[date]` にする
+  - U1-8 単語の一部の月名（`Decimal 5`・`Mayday 5`）、月名のない曜日（`Monday 5`）、前が数字の `123時` は伏せない（境界）
 - U2 `toSendableError`
   - U2-1 Error の形のもの → `name`・`message`・`stack` だけを持つ新しい `Error`。元のエラーのほかの値（`params`・`query`・`at`）は持たない
   - U2-2 `instanceof Error` でないが `name`・`message` を持つオブジェクト（中に睡眠の時刻を持たせる）→ U2-1 と同じく写した値だけ。ほかの値は持たない
   - U2-3 `cause` を3段まで作り直して付け、4段目は付けない（境界：3段・4段）。`cause` が Error の形でなければ付けない
   - U2-4 文字列・数値・ただのオブジェクト（睡眠データ）・`null` → `fallbackName` を文言にした `Error`。中身を持たない
-  - U2-5 `stack` の1行目（`Error: Failed query: ... params: 1764107400000`）と文言の続きの行は伏せ、スタックの行（`    at fn (index.bundle:12:34)`・`    at index.bundle:12:34`）はそのまま
+  - U2-5 `stack` の1行目（`Error: Failed query: ... params: 1764107400000`）と文言の続きの行は伏せ、スタックの行（`    at fn (index.bundle:12:34)`・`    at index.bundle:12:34`）はそのまま。場所が `/`・`.` を含まない `at 07:30:00`・`at 2026-11-25T23:10:00` の行は伏せる
   - U2-6 `name`・`message`・`stack`・`cause` のどれかを読むと例外を投げる値（getter・Proxy）→ 例外を投げず、`fallbackName` を文言にした `Error` を返す
   - U2-7 元のエラーが `stack` を持たない・Error でない値から作った → 返す `Error` は `stack` を持たない
 - U3 `scrubEvent`
   - U3-1 `message`・すべての `exception.values[].value`・残したパンくずの `message` を伏せる。文字列でない `value` は `[omitted]`
   - U3-2 分類が `log` でないパンくず（`console`・`touch`・`navigation`・分類なし）を消す
-  - U3-3 残したパンくずの `data` と `extra` の値：文字列は伏せ（ISO の日時を持つ文字列）、数値・真偽値・`null` は残し、オブジェクト・配列は `[omitted]`
+  - U3-3 残したパンくずの `data` と `extra` の値：文字列は伏せ（ISO の日時を持つ文字列）、数値（U3-3a の大きな数値を除く）・真偽値・`null` は残し、オブジェクト・配列は `[omitted]`
+  - U3-3a 数値の値：絶対値が `1e9` 以上（`1764107400000`・`1764107400`・`1000000000`・負の値・`Infinity`）は `[number]`、`999999999`・`3`・`NaN` は残す（境界：9桁・10桁）
   - U3-4 `extra.__serialized__` に睡眠データのオブジェクト（未処理の Promise の失敗で SDK が入れる形）を持つイベント → 中身が残らない
   - U3-5 `user`・`request`・`contexts.device.name` を消し、ほかの `contexts`（`device.model`・`os`）・タグは残す
   - U3-6 ない項目（`exception` なし・`breadcrumbs` なし・`extra` なし・`contexts` なし・`contexts.device` なし）でも例外を投げない
   - U3-7 伏せる途中で例外が起きた項目は `[omitted]` にする（`exception.values` の要素に、`value` を読むと例外を投げる getter を `Object.defineProperty` で付けて起こす）。ほかの項目は伏せた形で返る
+  - U3-8 形の違う項目（`exception`・`contexts`・`contexts.device` がオブジェクトでない、`exception.values`・`breadcrumbs` が配列でない、`exception.values` の要素がオブジェクトでない。配列も「ふつうのオブジェクトでない」に入る）は `[omitted]`。`breadcrumbs` の要素がふつうのオブジェクトでなければ消す。値が `undefined` の `exception`・`breadcrumbs`・`contexts`・`extra`・パンくずの `data` はそのまま（`[omitted]` にしない）
 - U4 `filterBreadcrumb`・`scrubValues`
   - U4-1 分類 `log` は残し、`console`・`touch`・`navigation`・`xhr`・分類なしは `null`
-  - U4-2 残した `log` のパンくずの `message` と `data` の文字列（ISO の日時）は伏せ、数値・真偽値・`null` は残し、オブジェクトは `[omitted]`
+  - U4-2 残した `log` のパンくずの `message` と `data` の文字列（ISO の日時）は伏せ、数値（絶対値が `1e9` 以上は `[number]`。U3-3a と同じ）・真偽値・`null` は残し、オブジェクトは `[omitted]`
   - U4-3 `data` の値を読むと例外を投げる → その値は `[omitted]`、例外を投げない
 - U5 `errorReportEnvironmentOf`（`tests/unit/lib/error-report-start.test.ts`）：Expo Go → `expo-go`（`isDev` に関わらず）、Expo Go でなく開発 → `development`、それ以外 → `production`
 - U6 `logger` の送り先（`tests/unit/lib/logger.test.ts` に足す。送り先はテストで作る記録用の関数）
@@ -270,17 +285,18 @@
   - U6-6 送り先がない（`setLogReporter(null)`）ときは何も呼ばず、端末のログの出力（JSON）は今までと同じ
   - U6-7 要約を作る途中で例外が起きる（`fields` に、読むと例外を投げる getter を持つ値）→ `logger` は例外を投げず、送り先の `error` に `name`・`err`・要約 `{ logFailed: true }` が渡る
 - U7 `error-report.ts`（`tests/unit/lib/error-report.test.ts`。Sentry は偽物。テストごとに `jest.isolateModules` で読み直す）
-  - U7-1 `dsn` が空・未設定なら `init` を呼ばず偽を返し、`reportError`・`reportMessage`・`addLogBreadcrumb` は何もしない
+  - U7-1 `dsn` が空・未設定・空白だけなら `init` を呼ばず偽を返し、`reportError`・`reportMessage`・`addLogBreadcrumb` は何もしない。前後に空白のある `dsn` は空白を除いて `init` に渡す
   - U7-2 `dsn` があれば 3.3 の設定で `init` を呼び真を返す（`sendDefaultPii: false`、`environment`、`enableAutoSessionTracking: false`、`enableLogs: false`、ネイティブのパンくずの設定、tracing・replay のサンプル率を渡さない）。`integrations` の関数に既定の一覧を渡すと、`Breadcrumbs` が外れ、3.3 の設定の `breadcrumbsIntegration` が入る
   - U7-3 `reportError` は `captureException` に作り直したエラーを渡す（`params` を持つ Drizzle の形のエラーを渡し、届いたものに `params` がない）。2つ目の引数にタグ `log.name` と伏せた追加の情報が付く。偽物の `setTag`・`setExtra` は呼ばれない
   - U7-4 `init` に渡した `beforeSend`・`beforeBreadcrumb` が、`scrubEvent`・`filterBreadcrumb` と同じ結果を返す
   - U7-5 `init` が例外を投げても、`initErrorReport` は例外を投げず偽を返し、以後の送る関数は何もしない
   - U7-6 起動後に `captureException` などが例外を投げても、送る関数は例外を投げない。`reportError` に、作り直す途中で例外が起きる値（U2-6）を渡しても例外を投げず、`fallbackName` の `Error` を送る
   - U7-7 `reportMessage` は `captureMessage` に文言 `name`・`level: 'error'`・タグ `log.name`・伏せた追加の情報を渡す。`setTag`・`setExtra` は呼ばれない
-  - U7-8 `addLogBreadcrumb` は `addBreadcrumb` に分類 `log`・`level`（`info` → `info`、`warn` → `warning`）・`message: name`・伏せた `data`（ISO の日時の文字列が `[date]`）を渡す。渡したパンくずを `init` に渡された `beforeBreadcrumb` に通すと残る（分類の付け忘れで `logger` のパンくずがすべて捨てられるのを防ぐ）
+  - U7-9 `init` に渡した `beforeSend`・`beforeBreadcrumb` は、伏せる処理が例外を投げたとき（キーの一覧を取ると例外を投げる Proxy・`category` を読むと例外を投げるパンくず）、例外を投げず `null` を返す
+  - U7-8 `addLogBreadcrumb` は `addBreadcrumb` に分類 `log`・`level`（`info` → `info`、`warn` → `warning`）・`message: name`・伏せた `data`（ISO の日時の文字列が `[date]`、エポックミリ秒の数値が `[number]`）を渡す。渡したパンくずを `init` に渡された `beforeBreadcrumb` に通すと残る（分類の付け忘れで `logger` のパンくずがすべて捨てられるのを防ぐ）
 
 - U8 起動と送り先の登録（`tests/unit/lib/error-report-start.test.ts`。Sentry は偽物、`jest.isolateModules` で読み直す。DB も受け口層も通らないモジュールのつなぎなので単体に置く）
-  - U8-1 `startErrorReport({ dsn: 'https://...', isExpoGo: false, isDev: true })` → `environment: 'development'` で `init` が1回呼ばれる。そのあと `logger.error` で偽の `captureException` が呼ばれ、`logger.info` で分類 `log` のパンくずが足され、それを `init` に渡された `beforeBreadcrumb` に通すと残る
+  - U8-1 `startErrorReport({ dsn: 'https://...', isExpoGo: false, isDev: true })` → `environment: 'development'` で `init` が1回呼ばれる。そのあと `logger.error` で偽の `captureException` が呼ばれ、`err` のない `logger.error` で偽の `captureMessage` が呼ばれ、`logger.info` で分類 `log` のパンくずが足され、それを `init` に渡された `beforeBreadcrumb` に通すと残る
   - U8-2 `dsn` が空 → `init` を呼ばず、`logger.error` で偽の `captureException` も呼ばれない（端末のログは出る）
   - U8-3 `isExpoGo: true` → `environment: 'expo-go'`
   - U8-4 起動できたあと2回目を呼ぶと、`init` は1回だけ。1回目が `dsn` 空で起動しなかったあと、2回目に `dsn` ありで呼ぶと起動する
@@ -291,7 +307,7 @@
 - I1 DB の失敗が、元のエラーのほかの値を写さずに送られる（`tests/integration/lib/error-report.test.ts`。対象は `error-report.ts` を本物の DB の失敗で通すこと）
   - 前提：テスト用 SQLite に本物のマイグレーションを当てる（既存の中間テストと同じ作り）。`startErrorReport` で DSN を設定して起動する
   - 操作：`sleep_sessions` に CHECK 制約（`end_at > start_at`）に違反する行（睡眠の時刻のエポックミリ秒を持つ）を、アプリと同じ同期の `.run()` で書き込む。投げられた SQLite のエラー（同期の呼び出しでは `DrizzleQueryError` で包まれない。3.2）を `logger.error('sleepRecord.sync', { requestId, err })` に渡す
-  - 期待：偽の `captureException` に渡ったエラーは元と別の `Error` で、種類・文言を写し、元のほかの値（`code`）を持たない。`beforeSend` に通した文言に睡眠の時刻・日付が残らない（今の SQLite のエラーの文言には値が入らないので、これは今後の経路への守り）
+  - 期待：偽の `captureException` に渡ったエラーは元と別の `Error` で、種類・文言を写し、元のほかの値（`code`）を持たない。`beforeSend` に通した文言が `CHECK constraint failed: sleep_sessions_end_after_start` を含む（伏せる処理が調べる手がかりを壊さない）。睡眠の時刻・日付が残らないことは、今の SQLite のエラーの文言に値が入らず空振りになるので確かめない（単体の T010・T020・T022・T063 で確かめる）
   - `DrizzleQueryError`（文言の `params:`・`params` を持つエラー）を伏せることは、単体の T010・T020・T022・T063 で確かめる
 
 ### E2E
@@ -312,6 +328,7 @@
 7. `app.json`・`metro.config.js`（7 の `npx expo export` で確かめる）。T091 の Red の確かめ方に従い、`getSentryExpoConfig` への置き換え → 差し替えを直す前の書き出しで落ちることを確かめる → 差し替えを直す、の順
 8. 3.7 の確認手順を `tools/expo-go-preview/README.md` に
 9. 人間が Expo Go（画面確認モード）で、わざとエラーを起こして Sentry に届くか・中身に睡眠データがないかを確かめる（確かめるための一時的なボタンなどはコミットしない）
+10. impl レビュー1ラウンド目の P2 の直し（U1-7・U1-8・U2-5・U3-3a・U3-8・U7-1・U7-9 の追加分、T069・T071・T080 の確かめ方の直し）：テストリストの追加分を test レビューにかけてから、1件ずつ Red → Green
 
 ## 7. コミット前テスト実行
 - `npm test`
@@ -356,6 +373,9 @@
 - T015 単体（境界）／操作：`scrubMessage('n=123456789 m=1234567890')`／期待：`n=123456789 m=[number]`（9桁は残し、10桁は伏せる）／U1-4
 - T016 単体／操作：`scrubMessage('Unknown Health Connect SDK status: 3')`／期待：同じ文字列／U1-5
 - T017 単体／操作：`scrubMessage('')`・`scrubMessage(undefined)`・`scrubMessage(42)`・`scrubMessage({ a: 1 })`／期待：渡した値そのもの（同じ参照）／U1-6
+- T018 単体（手順10）／操作と期待（入力 → 返り値）：`'Wed Nov 25 2026 23:10:00 GMT+0900 (Japan Standard Time)'` → `'[date] [date] GMT+0900 (Japan Standard Time)'`／`'Wed, 25 Nov 2026 14:10:00 GMT'` → `'[date] [date] GMT'`／`'x Wed Nov 25 2026 y'` → `'x [date] y'`／`'Nov 25, 2026'` → `'[date]'`／`'on November 25'` → `'on [date]'`／`'Sept 5'` → `'[date]'`／`'Sep 5'` → `'[date]'`／`'Wednesday, November 25, 2026'` → `'[date]'`／`'Nov 25 2026'` → `'[date]'`／`'25 Nov 2026'` → `'[date]'`（曜日なし）／`'11/25/2026, 11:10:00 PM'` → `'[date], [date] PM'`／`'1/5/2026'` → `'[date]'`／U1-7
+- T018a 単体（手順10）／操作：`scrubMessage('2026年11月25日 23時10分 7時間32分 11月25日 23時 7時 7時間 32分 a 123分 b 123時間')`／期待：`'[date] [date] [date] [date] [date] [date] [date] [date] a [date] b [date]'`（`時間`・`分` は桁数を問わない）／U1-7
+- T019 単体（境界・手順10）／操作：`scrubMessage('Decimal 5')`・`'Mayday 5'`・`'Monday 5'`・`'nov 25'`（小文字始まり）・`'Nov 2026'`（日がない）・`'Nov 123'`・`'xMay 5'`・`'ErrorNov 25'`（月名の前に英字）・`'NOV 25'`（すべて大文字）・`'125 Nov 2026'`・`'a 123時'`・`'a 123月5日'`・`'a 11月123日'`／期待：どれもそのまま。`'x May 5'` → `'x [date]'`（対照）・`'Nov 25 20261'` → `'[date] 20261'`・`'25 Nov'` → `'[date]'`・`'11/25/20261'` → `'[date]/20261'`。`'26年11月25日'` → `'26年[date]'`・`'12026年11月25日'` → `'12026年[date]'`（年が4桁でなければ月日だけ）。対照として `'May 5'` → `'[date]'`、`'a 12時'` → `'a [date]'`／U1-8
 - T020 単体／前提：`Error('boom')` の `stack` を固定の文字列 `'Error: boom\n    at fn (index.bundle:12:34)'` にし、`params: [1764107400000]`・`query: 'insert ...'`・`at: 1764107400000` を足す／操作：`toSendableError(err, 'x.y')`／期待：戻り値は `Error`、`name`・`message`・`stack` が元と同じ値、`r.name === 'Error'`、`Object.hasOwn(r, k)` が `params`・`query`・`at`・`cause` のどれも偽、元のオブジェクトとは別物／U2-1
 - T021 単体／前提：`{ name: 'NativeError', message: 'failed', stack: 'NativeError: failed\n    at f (a.js:1:2)', startAt: 1764107400000 }`（`instanceof Error` でない）／操作：`toSendableError`／期待：`name`・`message`・`stack` が元と同じ `Error`、`r.name === 'NativeError'`、`Object.hasOwn(r, 'startAt')`・`Object.hasOwn(r, 'cause')` が偽／U2-2
 - T022 単体（境界）／前提：各段に `params: [1764107400000]` と固定の `stack`（`'Error: eN\n    at fn (index.bundle:12:34)'`）を持たせたエラー。(a) 3段のつながり e0→e1→e2→e3、(b) 4段のつながり e0→e1→e2→e3→e4／操作：それぞれ `toSendableError(e0)`／期待：(a) `cause`・`cause.cause`・`cause.cause.cause` があり、各段は元と同じ `name`・`message`・`stack` を持ち、`params` を持たない。(b) `cause.cause.cause` まではあり、`cause.cause.cause.cause` は `undefined`／U2-3
@@ -365,19 +385,24 @@
 - T024a 単体（境界）／操作：`toSendableError({ name: 'X', message: 1764107400000 }, 'x.y')`・`toSendableError({ name: 1, message: 'failed', startAt: 1764107400000 }, 'x.y')`（片方だけ文字列）／期待：どちらも `message` が `'x.y'` の `Error`、`stack`・`cause` は `undefined`、`Object.hasOwn(r, 'startAt')` が偽／U2-4
 - T025 単体／前提：`stack` が `Error: Failed query: x\nparams: 1764107400000\n    at fn (index.bundle:12:34)\n    at index.bundle:12:34` のエラー／操作：`toSendableError`／期待：`stack` は `Error: Failed query: x\nparams: [omitted]\n    at fn (index.bundle:12:34)\n    at index.bundle:12:34`（スタックの行の `12:34` は残る）／U2-5
 - T025a 単体／前提：`stack` が `'Error: x\n    at 2026-11-25T23:10\n    at fn (native)\n    at fn (index.bundle:12:34)'`／操作：`toSendableError`／期待：`stack` は `'Error: x\n    at [date]\n    at fn (native)\n    at fn (index.bundle:12:34)'`（`at ` で始まっても `:<行>:<列>` で終わらない行は伏せる側。`(native)` の行は伏せても当たるものがなくそのまま）／U2-5
+- T025b 単体（手順10）／前提：`stack` が `'Error: x\n    at 07:30:00\n    at 2026-11-25T23:10:00\n    at fn (x:12:34)\n    at fn (index.bundle:12:34)\n    at /app/main.js:12:34\n    at anonymous (address at /app/index.bundle:12:34)\n    at http://localhost:8081/index.bundle?platform=ios:12:34'`／操作：`toSendableError`／期待：`stack` は `'Error: x\n    at [date]\n    at [date]\n    at fn (x:[date])\n    at fn (index.bundle:12:34)\n    at /app/main.js:12:34\n    at anonymous (address at /app/index.bundle:12:34)\n    at http://localhost:8081/index.bundle?platform=ios:12:34'`（場所が `/`・`.` を含まない行は、括弧の有無によらず伏せる側。スタックの行は `:<行>:<列>`（`12:34`。誤って伏せると `[date]` になる）を残す）。あわせて `stack` が `'Error: x\nat fn (index.bundle:12:34)'`（先頭に空白のない行）→ そのまま／U2-5
 - T026 単体／前提：`name`・`message`・`stack`・`cause` のそれぞれ1つだけを、読むと例外を投げる getter にしたエラー（4通り）と、すべての読み取りで例外を投げる Proxy／操作：`toSendableError(v, 'x.y')`／期待：例外を投げず、`message` が `'x.y'` の `Error`。`r.stack`・`r.cause` は `undefined`（`cause` の getter だけが投げる場合も、先に読めた `stack` を写さない）／U2-6
 - T027 単体／前提：`stack` を `undefined` にしたエラー、および `'text'`／操作：`toSendableError`／期待：戻り値の `stack` が `undefined`（送る処理の中を指すスタックを持たない）／U2-7
 - T030 単体／前提：`message`・`exception.values` 2件の `value`・分類 `log` のパンくずの `message` に ISO の日時を持つイベント／操作：`scrubEvent`／期待：どれも `[date]` に置き換わる／U3-1
 - T031 単体／前提：`exception.values[0].value`・`message`・分類 `log` のパンくずの `message` が、どれも `{ startAt: 1764107400000 }`（文字列でない）／操作：`scrubEvent`／期待：3つとも `'[omitted]'`／U3-1
 - T032 単体／前提：分類 `console`・`touch`・`navigation`・分類なし・`log` のパンくず5件／操作：`scrubEvent`／期待：`log` の1件だけ残る／U3-2
 - T033 単体／前提：`log` のパンくずの `data` と `extra` に `{ s: '2026-11-25T23:10:00.000Z', n: 3, b: true, z: null, o: { a: 1 }, arr: [1] }`／操作：`scrubEvent`／期待：`{ s: '[date]', n: 3, b: true, z: null, o: '[omitted]', arr: '[omitted]' }`／U3-3
+- T033a 単体（境界・手順10）／操作：`scrubValues({ ms: 1764107400000, sec: 1764107400, b10: 1000000000, b9: 999999999, neg: -1764107400000, negB10: -1000000000, negB9: -999999999, inf: Infinity, negInf: -Infinity, n: 3, nan: NaN })`／期待：`toEqual({ ms: '[number]', sec: '[number]', b10: '[number]', b9: 999999999, neg: '[number]', negB10: '[number]', negB9: -999999999, inf: '[number]', negInf: '[number]', n: 3, nan: NaN })`（絶対値で判定する）。同じ値を `log` のパンくずの `data` と `extra` に入れて `scrubEvent` を通しても同じ結果／U3-3a
 - T034 単体／前提：`extra.__serialized__` に睡眠データのオブジェクト／操作：`scrubEvent`／期待：`extra.__serialized__` が `'[omitted]'`、`1764107400000` が結果の `JSON.stringify` に出ない／U3-4
 - T035 単体／前提：`user: { ip_address: '1.2.3.4' }`・`request: { url: 'x' }`・`contexts: { device: { name: '太郎の iPhone', model: 'iPhone17,1' }, os: { name: 'iOS' } }`・`tags: { 'log.name': 'a.b' }`／操作：`scrubEvent`／期待：`user`・`request`・`contexts.device.name` がない。`contexts.device.model`・`contexts.os`・`tags` は同じ値で残る／U3-5
 - T036 単体／前提と期待（入力 → 返り値。どれも例外を投げない）：`{}` → `{}`／`{ contexts: {} }` → `{ contexts: {} }`／`{ contexts: { os: {} } }` → `{ contexts: { os: {} } }`／`{ exception: {} }` → `{ exception: {} }`／`{ exception: { values: [] } }` → 同じ／`{ exception: { values: [{ type: 'Error' }] } }`（`value` なし）→ 同じ（`value` を足さない）／`{ breadcrumbs: [] }` → 同じ／`{ breadcrumbs: [{ category: 'log', message: 'a' }] }`（`data` なし）→ 同じ／`{ breadcrumbs: [{ category: 'log', data: 'x' }] }`（`data` がオブジェクトでない）→ `data` が `'[omitted]'`／`data: null`・`data: [1764107400000]` → `'[omitted]'`／`{ extra: '2026-11-25T23:10:00.000Z' }`・`{ extra: [1764107400000] }`・`{ extra: null }` → `extra` が `'[omitted]'`／`{ breadcrumbs: [{ category: 'log', data: {} }] }`（`message` なし）→ 同じ（`message` を足さない）／U3-6
+- T036a 単体（手順10）／前提と期待（入力 → 返り値。どれも例外を投げない）：`{ exception: 'x' }` → `{ exception: '[omitted]' }`／`{ exception: null }` → `{ exception: '[omitted]' }`／`{ exception: { values: { 0: { value: '2026-11-25T23:10:00.000Z' } } } }` → `{ exception: { values: '[omitted]' } }`／`{ exception: { values: ['2026-11-25T23:10:00.000Z', { value: '2026-11-25T23:10:00.000Z' }] } }` → `{ exception: { values: ['[omitted]', { value: '[date]' }] } }`／`{ breadcrumbs: { a: { category: 'console', message: '23:10' } } }` → `{ breadcrumbs: '[omitted]' }`／`{ contexts: 'x' }` → `{ contexts: '[omitted]' }`／`{ contexts: { device: 'x' } }` → `{ contexts: { device: '[omitted]' } }`／配列（ふつうのオブジェクトでない）：`{ exception: [] }` → `{ exception: '[omitted]' }`・`{ contexts: ['2026-11-25'] }` → `{ contexts: '[omitted]' }`・`{ contexts: { device: [] } }` → `{ contexts: { device: '[omitted]' } }`／パンくずの要素：`{ breadcrumbs: ['23:10', null, 1764107400000, [1], { category: 'log', message: 'a' }] }` → `{ breadcrumbs: [{ category: 'log', message: 'a' }] }`／`null`：`{ breadcrumbs: null }` → `{ breadcrumbs: '[omitted]' }`・`{ contexts: null }` → `{ contexts: '[omitted]' }`・`{ contexts: { device: null } }` → `{ contexts: { device: '[omitted]' } }`・`{ exception: { values: null } }` → `{ exception: { values: '[omitted]' } }`・`{ exception: { values: [null] } }` → `{ exception: { values: ['[omitted]'] } }`／`category` を読むと例外を投げるパンくずを含む `{ breadcrumbs: [それ, { category: 'log', message: 'a' }] }` → `{ breadcrumbs: '[omitted]' }`（項目単位）／`{ contexts: { device: Object.create(null) に name: 'x'・model: 'm' を足したもの } }` → `contexts.device` が `{ model: 'm' }` と `toEqual`（`name` が消え、`[omitted]` にならない）／`{ extra: new Date(1764107400000) }` → `{ extra: {} }`（自分のキーだけを写す。`1764107400000`・`2026` が結果の `JSON.stringify` に出ない）／U3-8
+- T036b 単体（手順10）／操作：`scrubEvent({ exception: undefined, breadcrumbs: undefined, contexts: undefined, extra: undefined })`・`scrubEvent({ contexts: { device: undefined }, exception: { values: undefined } })`・`scrubEvent({ breadcrumbs: [{ category: 'log', data: undefined }] })`・`filterBreadcrumb({ category: 'log', data: undefined })`／期待：返り値の `exception`・`breadcrumbs`・`contexts`・`extra`・`contexts.device`・`exception.values`・パンくずの `data` は `undefined`（`[omitted]` にならない）／U3-8・3.3
 - T037 単体／前提：`eventWithDates()` で作ったイベント `e` と、その `JSON.stringify` の写し／操作：`scrubEvent(e)`／期待：返り値は `e` と別のオブジェクトで、`e` の `JSON.stringify` は写しと同じ（受け取ったものを書き換えない）。返り値の `level`・`timestamp`、残した `log` のパンくずの `level`・`timestamp` は `e` と同じ。`scrubEvent(e)` を2回呼んだ結果は `toEqual` で等しい／3.3（純粋関数）
 - T038 単体／前提：`exception.values` の1件目に、`value` を読むと例外を投げる getter（`Object.defineProperty`）。2件目は ISO の日時を持つ文字列。`message` も ISO の日時／操作：`scrubEvent`／期待：1件目の `value` が `[omitted]`、2件目と `message` は `[date]`、例外を投げない／U3-7
 - T040 単体／操作：`filterBreadcrumb` に分類 `console`・`touch`・`navigation`・`xhr`・分類なし／期待：すべて `null`／U4-1
 - T041 単体／操作：`filterBreadcrumb(logBreadcrumb())`／期待：`{ category: 'log', level: 'info', timestamp: 1, message: 'x [date]', data: { s: '[date]', n: 1, b: false, z: null, o: '[omitted]' } }`（`level`・`timestamp` も残る）。渡したものは書き換わらない／U4-2
+- T041c 単体（手順10）／操作：`filterBreadcrumb({ category: 'log', data: { ms: 1764107400000, b9: 999999999 } })`／期待：`data` が `{ ms: '[number]', b9: 999999999 }`／U4-2
 - T041a 単体／操作：`filterBreadcrumb({ category: 'log', message: { startAt: 1764107400000 } })`／期待：`message` が `'[omitted]'`（`scrubEvent` と同じ扱い）／U4-2
 - T041b 単体／操作：`scrubValues({ a: undefined, n: 1, s: '23:10' })`。渡したオブジェクトの写しを取っておく／期待：返り値は `{ a: undefined, n: 1, s: '[date]' }` と `toEqual`（`a` に `[omitted]` を足さない）。渡したものは写しと同じ（書き換えない）／U4-2・3.3
 - T042 単体／前提：`data` の1つの値が、読むと例外を投げる getter／操作：`filterBreadcrumb`・`scrubValues`／期待：例外を投げず、その値は `[omitted]`、ほかの値は伏せた形／U4-3
@@ -401,20 +426,23 @@
 ### 手順4 Sentry の窓口（単体）：`tests/unit/lib/error-report.test.ts`
 前提（共通）：`@sentry/react-native` は `tests/setup/error-report-mocks.js` の偽物。テストごとに `jest.isolateModules` で `error-report.ts` を読み直し、偽物の記録を消す
 - T060 単体／操作：`initErrorReport({ dsn: '', environment: 'development' })`・`dsn: undefined`、そのあと `reportError`・`reportMessage`・`addLogBreadcrumb`／期待：戻り値は偽、偽物の `init`・`captureException`・`captureMessage`・`addBreadcrumb` は呼ばれない／U7-1
+- T060a 単体（境界・手順10）／操作：`initErrorReport({ dsn: '  ', environment: 'development' })`・`dsn: '\n'`、そのあと `reportError`・`reportMessage`・`addLogBreadcrumb`／期待：戻り値は偽、`init`・`captureException`・`captureMessage`・`addBreadcrumb` は呼ばれない／U7-1
+- T060b 単体（手順10）／操作：`initErrorReport({ dsn: '  ' + DSN + '\n', environment: 'development' })`／期待：戻り値は真、`init` の `dsn` が `DSN`（前後の空白を除いた値）／U7-1
 - T061 単体／操作：`initErrorReport({ dsn: DSN, environment: 'development' })`／期待：戻り値は真。`init` が1回、引数に `dsn: DSN`・`environment: 'development'`・`sendDefaultPii: false`・`enableAutoSessionTracking: false`・`enableLogs: false`・`attachScreenshot: false`・`attachViewHierarchy: false`（明示して渡す）・`enableAutoBreadcrumbTracking: false`・`enableNetworkBreadcrumbs: false`・`enableNetworkEventBreadcrumbs: false`・`enableActivityLifecycleBreadcrumbs: false`・`enableAppLifecycleBreadcrumbs: false`・`enableSystemEventBreadcrumbs: false`・`enableAppComponentBreadcrumbs: false`。`tracesSampleRate`・`profilesSampleRate`・`replaysSessionSampleRate`・`replaysOnErrorSampleRate` のキーを持たない／U7-2
 - T062 単体／前提：このテストの中で `initErrorReport({ dsn: DSN, environment: 'development' })` を呼び、偽物の `init` に渡された `integrations`（関数）を取り出す／操作：`[{ name: 'Breadcrumbs' }, { name: 'Dedupe' }]` を渡す／期待：偽物の `breadcrumbsIntegration` が `{ console: false, xhr: false, fetch: false, sentry: false }` で1回呼ばれ、返す一覧は `toEqual([{ name: 'Dedupe' }, その戻り値])`（`Breadcrumbs` を外し、ほかの部品を足さない）／U7-2
 - T063 単体／前提：起動済み。`params`・`query` を持つ Drizzle の形のエラー（`name: 'DrizzleQueryError'`、文言は Drizzle の文言）／操作：`reportError('sleepRecord.sync', err, { requestId: 'r1', note: '2026-11-25' })`／期待：`captureException` が1回、1つ目の引数は元と別の `Error` で、`name` が `'DrizzleQueryError'`、`message` が元と同じ（伏せるのは `beforeSend`）、`params`・`query` を持たない。2つ目の引数が `{ tags: { 'log.name': 'sleepRecord.sync' }, extra: { requestId: 'r1', note: '[date]' } }`。偽物の `setTag`・`setExtra` は呼ばれない／U7-3
 - T064 単体／前提：起動済み、`init` に渡された `beforeSend`・`beforeBreadcrumb`／操作：`beforeSend(eventWithDates())`、`beforeBreadcrumb(logBreadcrumb())`、`beforeBreadcrumb({ category: 'console', message: 'x' })`／期待：`beforeSend` の結果は `exception.values[0].value === '[date]'`・`message === '[date]'`・パンくずは `log` の1件だけ・`user` がない・`contexts.device.name` がない。`scrubEvent(eventWithDates())`（別に作ったもの）と `toEqual`。`beforeBreadcrumb` の結果は `filterBreadcrumb(logBreadcrumb())` と `toEqual`、`console` は `null`／U7-4
+- T064a 単体（手順10）／前提：起動済み、`init` に渡された `beforeSend`・`beforeBreadcrumb`／操作：`beforeSend(ownKeys で例外を投げる Proxy, {})`・`beforeBreadcrumb(category を読むと例外を投げる getter を持つオブジェクト, {})`／期待：どちらも例外を投げず `null`。前提の確認として、同じ入力で `scrubEvent(proxy)`・`filterBreadcrumb(obj)` は例外を投げる（`null` が例外を受け止めた結果であることを示す。3.3）／U7-9
 - T065 単体／前提：偽物の `init` が例外を投げる／操作：`initErrorReport({ dsn: DSN, ... })`、そのあと送る3つの関数／期待：例外を投げず偽を返す。`captureException`・`captureMessage`・`addBreadcrumb` は呼ばれない／U7-5
 - T066 単体／前提：起動済み、偽物の `captureException`・`captureMessage`・`addBreadcrumb` が例外を投げる／操作：送る3つの関数／期待：どれも例外を投げない。偽物の3つがそれぞれ1回呼ばれている（例外を投げる経路を通った）／U7-6
 - T067 単体／前提：起動済み、すべての読み取りで例外を投げる Proxy／操作：`reportError('x.y', proxy, {})`／期待：例外を投げず、`captureException` の1つ目の引数が `message` `'x.y'` の `Error` で、`stack`・`cause` は `undefined`／U7-6
 - T068 単体／前提：起動済み／操作：`reportMessage('smartAlarm.processHandoff', { requestId: 'r1', opened: false, at: '23:10' })`／期待：`captureMessage` が `('smartAlarm.processHandoff', { level: 'error', tags: { 'log.name': 'smartAlarm.processHandoff' }, extra: { requestId: 'r1', opened: false, at: '[date]' } })`。`setTag`・`setExtra` は呼ばれない／U7-7
-- T069 単体／前提：起動済み／操作：`addLogBreadcrumb('info', 'a.b', { count: 1, s: '2026-11-25T23:10:00.000Z' })`・`addLogBreadcrumb('warn', 'a.b', {})`／期待：`addBreadcrumb` に `{ category: 'log', level: 'info', message: 'a.b', data: { count: 1, s: '[date]' } }`・`{ category: 'log', level: 'warning', message: 'a.b', data: {} }`。それぞれを `init` に渡された `beforeBreadcrumb` に通すと `null` にならない／U7-8
+- T069 単体／前提：起動済み／操作：`addLogBreadcrumb('info', 'a.b', { count: 1, s: '2026-11-25T23:10:00.000Z', startAt: 1764107400000 })`・`addLogBreadcrumb('warn', 'a.b', {})`／期待：`addBreadcrumb` に `{ category: 'log', level: 'info', message: 'a.b', data: { count: 1, s: '[date]', startAt: '[number]' } }`・`{ category: 'log', level: 'warning', message: 'a.b', data: {} }`。それぞれを `init` に渡された `beforeBreadcrumb` に通すと、渡したものと `toEqual`（`null` にならず、伏せ済みなので変わらない）／U7-8
 
 ### 手順5 起動と送り先の登録（単体）：`tests/unit/lib/error-report-start.test.ts`
 前提（共通）：Sentry は偽物。テストごとに `jest.isolateModules` で `error-report-start.ts`・`error-report.ts`・`logger.ts` を読み直す（送り先の登録・起動済みの状態を持ち越さない）
 - T070 単体／操作：`errorReportEnvironmentOf` に `{ isExpoGo: true, isDev: true }`・`{ isExpoGo: true, isDev: false }`・`{ isExpoGo: false, isDev: true }`・`{ isExpoGo: false, isDev: false }`／期待：`expo-go`・`expo-go`・`development`・`production`／U5
-- T071 単体／操作：`startErrorReport({ dsn: DSN, isExpoGo: false, isDev: true })`、そのあと同じモジュールの `logger.error('a.b', { err: new Error('boom') })`・`logger.info('a.b', { count: 1 })`／期待：`init` が1回（`environment: 'development'`）。`captureException` が1回（タグ `log.name: 'a.b'`、1つ目の引数は `logger.error` に渡したエラーと別物で `message` が `'boom'`）。`addBreadcrumb` に分類 `log` のパンくずが1件、それを `init` に渡された `beforeBreadcrumb` に通すと残る／U8-1
+- T071 単体／操作：`startErrorReport({ dsn: DSN, isExpoGo: false, isDev: true })`、そのあと同じモジュールの `logger.error('a.b', { err: new Error('boom') })`・`logger.info('a.b', { count: 1 })`・`logger.warn('a.b', { count: 2 })`・`logger.error('a.b', { opened: false })`（手順10で足した）／期待：`init` が1回（`environment: 'development'`）。`captureException` が1回（1つ目の引数は `logger.error` に渡したエラーと別物で `message` が `'boom'`、2つ目の引数は `{ tags: { 'log.name': 'a.b' }, extra: {} }` と `toEqual`（`err` が要約に入らない））。`addBreadcrumb` の引数が `{ category: 'log', level: 'info', message: 'a.b', data: { count: 1 } }`・`{ category: 'log', level: 'warning', message: 'a.b', data: { count: 2 } }` と `toEqual`、それぞれを `init` に渡された `beforeBreadcrumb` に通すと、渡したものと `toEqual`。`captureMessage` が `('a.b', { level: 'error', tags: { 'log.name': 'a.b' }, extra: { opened: false } })` で1回（送り先の `message` のつなぎ）／U8-1
 - T072 単体／操作：`startErrorReport({ dsn: '', isExpoGo: false, isDev: true })`、そのあと `logger.error('a.b', { err: new Error('boom') })`／期待：`init`・`captureException` は呼ばれない。`console.error` の引数を JSON として読むと `name: 'a.b'`・`err.message: 'boom'`／U8-2
 - T073 単体／操作：`startErrorReport({ dsn: DSN, isExpoGo: true, isDev: false })`／期待：`init` の `environment` が `'expo-go'`／U8-3
 - T074 単体／操作：`startErrorReport({ dsn: DSN, ... })` を2回／期待：`init` は1回だけ／U8-4
@@ -428,7 +456,7 @@
 - T080 中間／前提：`createTestDb()`（本物のマイグレーション）。同じ `jest.isolateModules` の中で、偽の `@sentry/react-native`・`logger`・`error-report-start` を取り出し（登録した送り先と `logger.error` を同じモジュールにし、送り先を持ち越さない）、`startErrorReport({ dsn: DSN, isExpoGo: false, isDev: true })` で起動。`afterEach` で DB を消す／操作：Drizzle で `sleep_sessions` に `{ id: 's1', sourceId: 's1', startAt: 1764107400000, endAt: 1764107400000, wakeDate: '2026-11-25', asleepMinutes: 480, hasStages: 0 }`（ほかの制約は満たし、CHECK `end_at > start_at` にだけ違反）の行をアプリと同じ同期の `.run()` で書き込み、投げられたエラーを `logger.error('sleepRecord.sync', { requestId: 'r1', err })` に渡す／期待：
   - 投げられたエラーは SQLite のエラー（`code: 'SQLITE_CONSTRAINT_CHECK'` を持つ）で、文言に `CHECK constraint failed: sleep_sessions_end_after_start` を含む（前提の確認。同期の呼び出しでは `DrizzleQueryError` で包まれない。3.2）
   - `captureException` の1つ目の引数は元と別の `Error` で、`name` が `'SqliteError'`、文言は元と同じ、`Object.hasOwn(r, 'code')` が偽（元のエラーのほかの値を写さない。I1 が守るのはここ）。2つ目の引数は `{ tags: { 'log.name': 'sleepRecord.sync' }, extra: { requestId: 'r1' } }`
-  - `{ exception: { values: [{ value: 送ったエラーの文言 }] } }` を `init` に渡された `beforeSend` に通した結果の `JSON.stringify` に、`1764107400000`・`2026-11-25` が出ず、文言は `CHECK constraint failed: sleep_sessions_end_after_start` を含む。今の SQLite のエラーの文言には値が入らないので、この確かめは今は落ちない（今後、文言に値が入る経路ができたときの守り）
+  - `{ exception: { values: [{ value: 送ったエラーの文言 }] } }` を `init` に渡された `beforeSend` に通した結果の文言が `CHECK constraint failed: sleep_sessions_end_after_start` を含む（伏せる処理が SQLite のエラーの文言を壊さず、調べる手がかりが残る）。睡眠の時刻・日付が出ないことは、今の SQLite のエラーの文言に値が入らず空振りになるので、ここでは確かめない（手順10で直した。impl レビュー1ラウンド目の指摘）
   - `DrizzleQueryError`（`params:` を含む文言・`params` を持つエラー）を伏せることは、単体の T010・T020・T022・T063 で確かめる
   - Red の確かめ方：`toSendableError` の作り直しを一時的に外して（元のエラーを返す）落ちることを確かめてから戻す（設計書 6 の手順6。落ちるのは2つ目の期待）
   ／I1
@@ -456,7 +484,15 @@
 - 2026-12-01 test 合格（3ラウンド、人間の判断。P0/P1：1/5 → 0/5 → 0/3、各ラウンドの P1・P2 は修正済み）
 - TODO（済み）：T091 の「Sentry が空にする部品」は手順1でソースを確かめて書き足し（オプションなしでいつも効く `@sentry/core` のサーバー専用部品 `mcp-server`）、test レビューを再実行する
 - 2026-12-01 test 合格（実装中の追加・変更分：T091・T080・I1。T091 は3回の再レビューのあと、I1 の直しを含めて P0・P1 0。P2 は反映済み）
+- 2026-12-01 T100 実機（Expo Go・iPhone、Sentry MCP で確認）：未処理の例外（fatal）と logger.error（error）が environment `expo-go` で届いた。文言・extra・パンくずの日時と大きな数値は伏せてあった。パンくずは log だけ。端末名・IP・セッションは無し。スタックにはソースコードの前後の行（開発時に Metro から取る。コードだけ）と Expo の起動ごとの session_id（UUID）が付く → 許す
+- 2026-12-01 Sentry MCP の接続・認証が済んだ（人間が `/mcp` で確認）ため、3.6 のとおり CLAUDE.md の「外部サービス連携（要対応）」の項目を消した
+- 2026-12-01 impl 1ラウンド目：P0 0・P1 0・P2 15・要確認 2。人間の判断で P2 をすべて直す（3.2・3.3・3.4・3.7・5・6・テストリストの手順10）。要確認のうち logging.md 規則3の例外に `error-report-scrub.ts` を足す（人間の判断）。T078 が DSN のない環境で必ず通る点は test レビューで了承済みのため、そのまま
+- 2026-12-01 test 合格（手順10の追加・変更分。3ラウンド、人間の判断。P0/P1：0/3 → 0/3 → 0/1、各ラウンドの P1・P2・要確認は修正済み。要確認は自分で決めて 3.2・3.3 に記載）
+- TODO：位置（geo）を止める Sentry のプロジェクト設定をオンにしたあと、次に届くイベントで `user.geo` が消えたか確かめる
+- TODO：開発ビルド・リリースビルドで確かめる（ネイティブのクラッシュ・ネイティブのパンくず・端末名・ソースマップ・描画中のエラー・expo-sqlite の DB の失敗の文言・SENTRY_AUTH_TOKEN なしの EAS Build。3.7）
 
 ## 修正履歴
 <!-- 既存機能の修正時に1行ずつ追記する（例：- 2026-12-01 ログイン失敗時のロック回数を5回に変更） -->
 - 2026-12-01 実装中に、同期の DB 呼び出しでは Drizzle がエラーを DrizzleQueryError で包まないと分かったため、3.2 に事実を書き足し、I1・T080 を本物の SQLite のエラーで確かめる形に直した（伏せる処理は守りとして残す）。T091 の確かめる部品を、オプションなしでいつも効く `@sentry/core` の `mcp-server` に直した
+- 2026-12-01 実機の確認（3.7）で、接続元 IP から Sentry のサーバーが出す位置（国・都市）が届くと分かったため、3.2 の表に「送らない（Sentry のプロジェクト設定で止める）」を足した（人間の判断）
+- 2026-12-01 impl レビュー1ラウンド目の P2 を直すため、伏せ方（英語・日本語の日付、10桁以上の数値、スタックの行の判定、形の違う項目）、`beforeSend`・`beforeBreadcrumb` の失敗時は送らない、空白だけの DSN、Hermes の `stack` の扱い、3.7 の確認項目を足した。logging.md 規則3の例外に `error-report-scrub.ts` を足した
