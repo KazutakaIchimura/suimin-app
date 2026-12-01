@@ -51,8 +51,8 @@
 | 追加の情報（`extra`）のうち `logger` 以外が入れたもの（Error でない値を投げたときに SDK が入れる中身など） | 伏せる | 未処理の例外・未処理の Promise の失敗は `logger` を通らず、元の値のまま SDK に渡る。Error でない値（睡眠データのオブジェクトなど）を投げると、その中身が追加の情報に入りうる（3.3） |
 | 端末の情報（機種・OS の版・言語・タイムゾーン・画面・メモリなど。SDK の既定の `contexts`）・アプリの版 | 送る（SDK の既定）。ただし端末名（`contexts.device.name`）は消す | 端末ごとの不具合を切り分けるのに要る。睡眠データを含まない。端末名は持ち主の名前が入りうる（人間の判断） |
 | イベント・パンくずの時刻 | 送る（伏せられない） | 人間の判断（3.1）。睡眠データそのものではない |
-| IP アドレス・ユーザーの情報 | 送らない（`sendDefaultPii: false`、`beforeSend` で `user`・`request` を消す） | 要らない。アカウントのないアプリで、ユーザーの ID も持たない |
-| 接続元 IP から Sentry のサーバーが出す位置（`user.geo` の国・都市） | 送らない（Sentry のプロジェクト設定「Prevent Storing of IP Addresses」をオンにする。アプリのコードでは止められない） | 実機の確認（3.7）で、IP は保存されていないのに国・都市が付いていると分かった。要らない（人間の判断、2026-12-01） |
+| IP アドレス・ユーザーの情報 | 送らない（`sendDefaultPii: false`、`beforeSend` で `user`・`request` を消し、`user` は `{ ip_address: '0.0.0.0' }` だけにする（下の位置の行）） | 要らない。アカウントのないアプリで、ユーザーの ID も持たない |
+| 接続元 IP から Sentry のサーバーが出す位置（`user.geo` の国・都市） | 送らない。送るイベントの `user` を `{ ip_address: '0.0.0.0' }` にする（`beforeSend` の最後に `error-report.ts` が付ける）。ネイティブのクラッシュにも効かせるため、起動時に `Sentry.setUser({ ip_address: '0.0.0.0' })` を1回呼んでスコープに置く。あわせて Sentry のプロジェクト設定「Prevent Storing of IP Addresses」をオンにする（`0.0.0.0` も保存しない） | 実機の確認（3.7）で、IP は保存されていないのに国・都市が付いていると分かった。要らない（人間の判断、2026-12-01）。`user`（`ip_address`）がないと、JavaScript の系統は互換のため「接続元から推定する」扱いになり、位置が付く（ドキュメント）。実測（2026-12-01、Expo Go）：プロジェクト設定だけでは止まらない、`ip_address: null` でも止まらない、`'0.0.0.0'` で止まる（React Native のドキュメントが勧める形） |
 | セッション（起動のたびの利用状況。release health） | 送らない（`enableAutoSessionTracking: false`） | エラーが起きなくても起動のたびに送られ、改めた要件の「エラーが起きたときに送る情報」に入らない。クラッシュしなかった割合は今回要らない（人間が了承） |
 | console のパンくず | 送らない | ライブラリの警告など、中身を制御できない文字列が入る。`logger` のパンくずは別に足す（下記） |
 | タップのパンくず | 送らない | 押した部品のラベルが入りうる。一覧のラベルには睡眠の時刻（例「就寝 23:10」）が入る |
@@ -128,7 +128,7 @@
 | `enableAutoBreadcrumbTracking`・`enableNetworkBreadcrumbs`（iOS） | `false` | ネイティブ側の端末の出来事・通信のパンくずを送らない |
 | `enableNetworkEventBreadcrumbs`・`enableActivityLifecycleBreadcrumbs`・`enableAppLifecycleBreadcrumbs`・`enableSystemEventBreadcrumbs`・`enableAppComponentBreadcrumbs`（Android） | `false` | 同上。iOS・Android のこれらの設定は React Native の Options のページに載っている（JS の `init` に渡す設定として）。効いているかは 3.7 で確かめる |
 | `beforeBreadcrumb` | 分類が `log`（`logger` が足したもの）以外は捨て、`log` は `message`・`data` を伏せて返す（`filterBreadcrumb`） | 上の設定の取りこぼしを防ぐ二重の守り。ネイティブ側のパンくずに効くかはドキュメントに記載なし。伏せて返したものがネイティブ側へ写る。伏せる処理が例外を投げたら `null` を返して捨てる |
-| `beforeSend` | 文言・追加の情報・パンくずの値を伏せる。分類 `log` 以外のパンくずを消す。`user`・`request` を消す（下記） | 送る前に端末の中で伏せる。ネイティブ側のタップ・画面の移動のパンくずを止める設定名がドキュメントにないため、ここで消す。伏せる処理が例外を投げたら `null` を返して送らない（SDK は `beforeSend` が例外を投げると、その理由を `beforeSend` を通らない別のイベントとして送り、端末名などが伏せずに届くため。`@sentry/core` の `client.js` の `_processEvent`） |
+| `beforeSend` | 文言・追加の情報・パンくずの値を伏せる。分類 `log` 以外のパンくずを消す。`user`・`request` を消す（下記）。伏せたあと、`error-report.ts` が `user: { ip_address: '0.0.0.0' }` を付けて返す（3.2 の位置の行。`scrubEvent` は Sentry の仕様に依存しない純粋関数のまま） | 送る前に端末の中で伏せる。ネイティブ側のタップ・画面の移動のパンくずを止める設定名がドキュメントにないため、ここで消す。伏せる処理が例外を投げたら `null` を返して送らない（SDK は `beforeSend` が例外を投げると、その理由を `beforeSend` を通らない別のイベントとして送り、端末名などが伏せずに届くため。`@sentry/core` の `client.js` の `_processEvent`） |
 | `enableAutoSessionTracking` | `false` | 3.2 の表（セッションを送らない） |
 | `attachScreenshot` / `attachViewHierarchy` | `false` を明示して渡す（既定も `false`） | 画面に睡眠データが出ている。既定が変わっても送らないよう明示する |
 | `tracesSampleRate` / `profilesSampleRate` / `replaysSessionSampleRate` / `replaysOnErrorSampleRate` | 指定しない（無効） | 3.2 |
@@ -175,7 +175,7 @@
 | ファイル | 責務 |
 | --- | --- |
 | `src/lib/error-report-scrub.ts`（新規） | 送る前に伏せる純粋関数：`scrubMessage(text)`（3.2 の決まり）、`toSendableError(err, fallbackName)`（3.2 の作り直し）、`scrubEvent(event)`（3.3）、`filterBreadcrumb(breadcrumb)`（分類 `log` だけ残し、`message`・`data` を伏せて返す。ほかは `null`）、`scrubValues(record)`（追加の情報・パンくずの `data` の値の伏せ方。3.3）。Sentry の型に依存せず、使う項目だけの型を自分で持つ |
-| `src/lib/error-report.ts`（新規） | Sentry の窓口：`initErrorReport({ dsn, environment })`（3.3 の設定で起動し、起動できたら真を返す。`dsn` が空なら起動せず偽）、`reportError(name, err, extra)`（`toSendableError` で作り直し、`captureException(err, { tags: { 'log.name': name }, extra })` で1回の送信だけにタグと伏せた追加の情報を付ける。スコープ（`setTag`・`setExtra`）は使わない。後の別のイベントやネイティブのクラッシュに残さないため）、`reportMessage(name, extra)`（`captureMessage(name, { level: 'error', tags, extra })`。`logger.error` なので失敗として扱われるよう `error` のレベルにする）、`addLogBreadcrumb(level, name, data)`（`filterBreadcrumb` で伏せてから `addBreadcrumb` に分類 `log`・`level`（`info`／`warning`）・`message: name`・`data`）。どれも例外を投げない |
+| `src/lib/error-report.ts`（新規） | Sentry の窓口：`initErrorReport({ dsn, environment })`（3.3 の設定で起動し、`init` が成功したあとに `Sentry.setUser({ ip_address: '0.0.0.0' })` を呼び（`init` の前はスコープをネイティブ側へ写す仕組みがまだない見込み。ネイティブのクラッシュに効くかは 3.7 で確かめ、結果と順の根拠をレビュー記録に残す）、起動できたら真を返す。`dsn` が空なら起動せず偽。`setUser` が例外を投げても起動は真のまま（`beforeSend` が付けるので JS のイベントは守られる）。起動しないとき（`dsn` が空・空白だけ、`init` が例外を投げた）は `setUser` を呼ばない（自分で決めた））、`reportError(name, err, extra)`（`toSendableError` で作り直し、`captureException(err, { tags: { 'log.name': name }, extra })` で1回の送信だけにタグと伏せた追加の情報を付ける。スコープ（`setTag`・`setExtra`）は使わない。後の別のイベントやネイティブのクラッシュに残さないため）、`reportMessage(name, extra)`（`captureMessage(name, { level: 'error', tags, extra })`。`logger.error` なので失敗として扱われるよう `error` のレベルにする）、`addLogBreadcrumb(level, name, data)`（`filterBreadcrumb` で伏せてから `addBreadcrumb` に分類 `log`・`level`（`info`／`warning`）・`message: name`・`data`）。どれも例外を投げない |
 | `src/lib/error-report-start.ts`（新規） | 環境を決めて Sentry を起動し、`logger` に送り先を登録する：`errorReportEnvironmentOf({ isExpoGo, isDev })`（純粋関数、3.2）と `startErrorReport({ dsn, isExpoGo, isDev })`（環境を決めて `initErrorReport` を呼び、起動できたら `setLogReporter` で `error-report.ts` の関数を登録する）。読み込んだだけでは何もしない |
 | `src/lib/error-report-init.ts`（新規） | 起動の1行だけ：環境変数（`process.env.EXPO_PUBLIC_SENTRY_DSN`）・Expo Go か（`expo` の `isRunningInExpoGo()`）・`__DEV__` を読み、`startErrorReport` を1回呼ぶ（モジュールは1回しか評価されない） |
 | `src/lib/logger.ts`（変更） | `setLogReporter(reporter \| null)` を足す。`error` で送り先の `error`／`message`、`info`・`warn` で `breadcrumb` を呼ぶ。渡す要約は今の `mask` を通したもの。端末のログの出力は変えない。Sentry・React・React Native を import しない |
@@ -193,7 +193,7 @@
 
 #### テスト
 - `tests/setup/error-report-mocks.js`（新規）：`@sentry/react-native` を、呼ばれた引数を記録するだけの偽物に差し替える（外部へ送るライブラリなので境界。testing.md）。`jest.config.js` の `setupFiles` に足す
-  - 偽物が持つもの：`init`・`captureException`・`captureMessage`・`addBreadcrumb`・`breadcrumbsIntegration`（受け取った設定を持つ印を返す）・`setTag`・`setExtra`（呼ばれないことを確かめるため。U7-3・U7-7。偽物にないと、呼んだときの例外を送る処理が飲み込み、確かめが空振りする）
+  - 偽物が持つもの：`init`・`captureException`・`captureMessage`・`addBreadcrumb`・`breadcrumbsIntegration`（受け取った設定を持つ印を返す）・`setUser`（位置の推定を止める値を確かめるため）・`setTag`・`setExtra`（呼ばれないことを確かめるため。U7-3・U7-7。偽物にないと、呼んだときの例外を送る処理が飲み込み、確かめが空振りする）
   - 偽物は `beforeSend`・`beforeBreadcrumb` を呼ばない。テストでは `init` に渡された関数を取り出して呼ぶ
   - 同じファイルで `process.env.EXPO_PUBLIC_SENTRY_DSN` を消す（環境変数は OS から来る値なので境界。`_layout.tsx` を描く既存のテストで、端末の環境によって Sentry が起動したりしなかったりしないようにする）
   - Babel の変換が変換時に環境変数を値へ置き換えるなら、この消し方は効かない。手順1で「Jest で `error-report-init.ts` を読み込んでも `init` が呼ばれない」ことを、DSN を設定したシェルで `--no-cache` を付けて確かめる（変換のキャッシュが環境変数の変化を見ないことがあるため。効かないときは作業を止めて相談する）
@@ -226,7 +226,7 @@
 - 届いたイベントに、睡眠の時刻・一覧のラベル・URL の起床日・端末名が入っていないか（パンくず・文言・追加の情報・端末の情報を Sentry の画面で目で見る）。特にネイティブのクラッシュ（`beforeSend` を通らない）に付くもの：ネイティブ側のパンくず、JS で足した `logger` のパンくず（伏せてあるか）、端末名、タグ・追加の情報が残っていないか。届いていたら 3.1 の判断に従う
 - セッションが送られていないか（Sentry の Releases の画面にセッションの数が出ないか）
 - Error でない値（文字列など）を `logger.error` に渡したとき、届いたイベントのエラーにスタックが付いていないか（Hermes で `stack` を消せているか。3.2）。Error を渡したとき、種類・文言・スタックが残っているか（`stack` の定義し直しが Hermes で例外にならず、`fallbackName` に倒れていないか）
-- Sentry のプロジェクト設定で、サーバー側の守り（Security & Privacy の「Data Scrubber」と「Prevent Storing of IP Addresses」）が有効か。IP の設定をオンにしたあと、届いたイベントに `user.geo`（接続元 IP から出す国・都市）が付かないか
+- Sentry のプロジェクト設定で、サーバー側の守り（Security & Privacy の「Data Scrubber」と「Prevent Storing of IP Addresses」）が有効か。IP の設定をオンにしたあと、届いたイベントに `user.geo`（接続元 IP から出す国・都市）が付かないか。ネイティブのクラッシュ（`beforeSend` を通らない。起動時の `setUser` だけで守る）にも付かないか（開発ビルド・リリースビルドで確かめる）
 - 描画中のエラー（`wrap` なし）が届くか
 - DB の失敗（制約違反など。確かめるための一時的な変更で起こし、コミットしない）が届き、expo-sqlite のエラーの文言・追加の情報に睡眠の時刻が入っていないか（3.2 の事実を expo-sqlite で確かめる）
 - `SENTRY_AUTH_TOKEN` がない EAS Build が失敗しないか（失敗するなら `SENTRY_DISABLE_AUTO_UPLOAD=true` を足すか決める）
@@ -288,7 +288,8 @@
   - U7-1 `dsn` が空・未設定・空白だけなら `init` を呼ばず偽を返し、`reportError`・`reportMessage`・`addLogBreadcrumb` は何もしない。前後に空白のある `dsn` は空白を除いて `init` に渡す
   - U7-2 `dsn` があれば 3.3 の設定で `init` を呼び真を返す（`sendDefaultPii: false`、`environment`、`enableAutoSessionTracking: false`、`enableLogs: false`、ネイティブのパンくずの設定、tracing・replay のサンプル率を渡さない）。`integrations` の関数に既定の一覧を渡すと、`Breadcrumbs` が外れ、3.3 の設定の `breadcrumbsIntegration` が入る
   - U7-3 `reportError` は `captureException` に作り直したエラーを渡す（`params` を持つ Drizzle の形のエラーを渡し、届いたものに `params` がない）。2つ目の引数にタグ `log.name` と伏せた追加の情報が付く。偽物の `setTag`・`setExtra` は呼ばれない
-  - U7-4 `init` に渡した `beforeSend`・`beforeBreadcrumb` が、`scrubEvent`・`filterBreadcrumb` と同じ結果を返す
+  - U7-4 `init` に渡した `beforeSend`・`beforeBreadcrumb` が、`scrubEvent`・`filterBreadcrumb` と同じ結果を返す（`beforeSend` は、それに `user: { ip_address: '0.0.0.0' }` を足したもの）
+  - U7-10 起動時に `setUser({ ip_address: '0.0.0.0' })` を1回呼ぶ。`beforeSend` は、`user` のないイベント・`user` に IP やほかの値を持つイベントのどちらでも、`user` を `{ ip_address: '0.0.0.0' }` にして返す。`setUser` が例外を投げても `initErrorReport` は真を返す
   - U7-5 `init` が例外を投げても、`initErrorReport` は例外を投げず偽を返し、以後の送る関数は何もしない
   - U7-6 起動後に `captureException` などが例外を投げても、送る関数は例外を投げない。`reportError` に、作り直す途中で例外が起きる値（U2-6）を渡しても例外を投げず、`fallbackName` の `Error` を送る
   - U7-7 `reportMessage` は `captureMessage` に文言 `name`・`level: 'error'`・タグ `log.name`・伏せた追加の情報を渡す。`setTag`・`setExtra` は呼ばれない
@@ -328,7 +329,7 @@
 7. `app.json`・`metro.config.js`（7 の `npx expo export` で確かめる）。T091 の Red の確かめ方に従い、`getSentryExpoConfig` への置き換え → 差し替えを直す前の書き出しで落ちることを確かめる → 差し替えを直す、の順
 8. 3.7 の確認手順を `tools/expo-go-preview/README.md` に
 9. 人間が Expo Go（画面確認モード）で、わざとエラーを起こして Sentry に届くか・中身に睡眠データがないかを確かめる（確かめるための一時的なボタンなどはコミットしない）
-10. impl レビュー1ラウンド目の P2 の直し（U1-7・U1-8・U2-5・U3-3a・U3-8・U7-1・U7-9 の追加分、T069・T071・T080 の確かめ方の直し）：テストリストの追加分を test レビューにかけてから、1件ずつ Red → Green
+10. impl レビュー1ラウンド目の P2 の直し（U7-10（位置の推定を止める。実機の確認で分かったもの）、U1-7・U1-8・U2-5・U3-3a・U3-8・U7-1・U7-9 の追加分、T069・T071・T080 の確かめ方の直し）：テストリストの追加分を test レビューにかけてから、1件ずつ Red → Green
 
 ## 7. コミット前テスト実行
 - `npm test`
@@ -425,15 +426,18 @@
 
 ### 手順4 Sentry の窓口（単体）：`tests/unit/lib/error-report.test.ts`
 前提（共通）：`@sentry/react-native` は `tests/setup/error-report-mocks.js` の偽物。テストごとに `jest.isolateModules` で `error-report.ts` を読み直し、偽物の記録を消す
-- T060 単体／操作：`initErrorReport({ dsn: '', environment: 'development' })`・`dsn: undefined`、そのあと `reportError`・`reportMessage`・`addLogBreadcrumb`／期待：戻り値は偽、偽物の `init`・`captureException`・`captureMessage`・`addBreadcrumb` は呼ばれない／U7-1
-- T060a 単体（境界・手順10）／操作：`initErrorReport({ dsn: '  ', environment: 'development' })`・`dsn: '\n'`、そのあと `reportError`・`reportMessage`・`addLogBreadcrumb`／期待：戻り値は偽、`init`・`captureException`・`captureMessage`・`addBreadcrumb` は呼ばれない／U7-1
+- T060 単体／操作：`initErrorReport({ dsn: '', environment: 'development' })`・`dsn: undefined`（「未設定」はこれで代表させる。型で `dsn` のキーは省けない）、そのあと `reportError`・`reportMessage`・`addLogBreadcrumb`／期待：戻り値は偽、偽物の `init`・`setUser`・`captureException`・`captureMessage`・`addBreadcrumb` は呼ばれない／U7-1
+- T060a 単体（境界・手順10）／操作：`initErrorReport({ dsn: '  ', environment: 'development' })`・`dsn: '\n'`、そのあと `reportError`・`reportMessage`・`addLogBreadcrumb`／期待：戻り値は偽、`init`・`setUser`・`captureException`・`captureMessage`・`addBreadcrumb` は呼ばれない／U7-1
 - T060b 単体（手順10）／操作：`initErrorReport({ dsn: '  ' + DSN + '\n', environment: 'development' })`／期待：戻り値は真、`init` の `dsn` が `DSN`（前後の空白を除いた値）／U7-1
 - T061 単体／操作：`initErrorReport({ dsn: DSN, environment: 'development' })`／期待：戻り値は真。`init` が1回、引数に `dsn: DSN`・`environment: 'development'`・`sendDefaultPii: false`・`enableAutoSessionTracking: false`・`enableLogs: false`・`attachScreenshot: false`・`attachViewHierarchy: false`（明示して渡す）・`enableAutoBreadcrumbTracking: false`・`enableNetworkBreadcrumbs: false`・`enableNetworkEventBreadcrumbs: false`・`enableActivityLifecycleBreadcrumbs: false`・`enableAppLifecycleBreadcrumbs: false`・`enableSystemEventBreadcrumbs: false`・`enableAppComponentBreadcrumbs: false`。`tracesSampleRate`・`profilesSampleRate`・`replaysSessionSampleRate`・`replaysOnErrorSampleRate` のキーを持たない／U7-2
 - T062 単体／前提：このテストの中で `initErrorReport({ dsn: DSN, environment: 'development' })` を呼び、偽物の `init` に渡された `integrations`（関数）を取り出す／操作：`[{ name: 'Breadcrumbs' }, { name: 'Dedupe' }]` を渡す／期待：偽物の `breadcrumbsIntegration` が `{ console: false, xhr: false, fetch: false, sentry: false }` で1回呼ばれ、返す一覧は `toEqual([{ name: 'Dedupe' }, その戻り値])`（`Breadcrumbs` を外し、ほかの部品を足さない）／U7-2
 - T063 単体／前提：起動済み。`params`・`query` を持つ Drizzle の形のエラー（`name: 'DrizzleQueryError'`、文言は Drizzle の文言）／操作：`reportError('sleepRecord.sync', err, { requestId: 'r1', note: '2026-11-25' })`／期待：`captureException` が1回、1つ目の引数は元と別の `Error` で、`name` が `'DrizzleQueryError'`、`message` が元と同じ（伏せるのは `beforeSend`）、`params`・`query` を持たない。2つ目の引数が `{ tags: { 'log.name': 'sleepRecord.sync' }, extra: { requestId: 'r1', note: '[date]' } }`。偽物の `setTag`・`setExtra` は呼ばれない／U7-3
-- T064 単体／前提：起動済み、`init` に渡された `beforeSend`・`beforeBreadcrumb`／操作：`beforeSend(eventWithDates())`、`beforeBreadcrumb(logBreadcrumb())`、`beforeBreadcrumb({ category: 'console', message: 'x' })`／期待：`beforeSend` の結果は `exception.values[0].value === '[date]'`・`message === '[date]'`・パンくずは `log` の1件だけ・`user` がない・`contexts.device.name` がない。`scrubEvent(eventWithDates())`（別に作ったもの）と `toEqual`。`beforeBreadcrumb` の結果は `filterBreadcrumb(logBreadcrumb())` と `toEqual`、`console` は `null`／U7-4
+- T064 単体／前提：起動済み、`init` に渡された `beforeSend`・`beforeBreadcrumb`／操作：`beforeSend(eventWithDates(), {})`、`beforeBreadcrumb(logBreadcrumb())`、`beforeBreadcrumb({ category: 'console', message: 'x' })`／期待：`beforeSend` の結果は `exception.values[0].value === '[date]'`・`message === '[date]'`・パンくずは `log` の1件だけ・`user` が `{ ip_address: '0.0.0.0' }` と `toEqual`（`eventWithDates()` が持っていた `user` の値は残らない）・`contexts.device.name` がない。`scrubEvent(eventWithDates())`（別に作ったもの）に `user: { ip_address: '0.0.0.0' }` を足したものと `toEqual`（手順10で直した）。`beforeBreadcrumb` の結果は `filterBreadcrumb(logBreadcrumb())` と `toEqual`、`console` は `null`／U7-4
+- T064b 単体（手順10）／前提：起動済み、`init` に渡された `beforeSend`／操作：`beforeSend({}, {})`・`beforeSend({ user: { ip_address: '1.2.3.4', id: 'u1' } }, {})`／期待：どちらも `user` が `{ ip_address: '0.0.0.0' }` と `toEqual`（ないときも付け、あるときは置き換える）。渡したイベントは書き換わらない（2つ目の `user` は `{ ip_address: '1.2.3.4', id: 'u1' }` のまま、1つ目は `user` を持たないまま）／U7-10
+- T061a 単体（手順10）／操作：`initErrorReport({ dsn: DSN, environment: 'development' })`／期待：偽物の `setUser` が `{ ip_address: '0.0.0.0' }` で1回、`init` のあとに呼ばれる（`init`・`setUser` の呼ばれた順を `mock.invocationCallOrder` で比べる）／U7-10
+- T061b 単体（手順10）／前提：偽物の `setUser` が例外を投げる／操作：`initErrorReport({ dsn: DSN, environment: 'development' })`、そのあと `init` に渡された `beforeSend` に `{ user: { ip_address: '1.2.3.4' } }` と `{}` を渡し、`reportError('a.b', new Error('boom'), {})` を呼ぶ／期待：例外を投げず戻り値は真。`beforeSend` の結果の `user` がどちらも `{ ip_address: '0.0.0.0' }`（`setUser` が失敗しても `beforeSend` が守る）。偽物の `setUser` が1回呼ばれている（例外を投げる経路を通った）。`captureException` が1回呼ばれる／U7-10
 - T064a 単体（手順10）／前提：起動済み、`init` に渡された `beforeSend`・`beforeBreadcrumb`／操作：`beforeSend(ownKeys で例外を投げる Proxy, {})`・`beforeBreadcrumb(category を読むと例外を投げる getter を持つオブジェクト, {})`／期待：どちらも例外を投げず `null`。前提の確認として、同じ入力で `scrubEvent(proxy)`・`filterBreadcrumb(obj)` は例外を投げる（`null` が例外を受け止めた結果であることを示す。3.3）／U7-9
-- T065 単体／前提：偽物の `init` が例外を投げる／操作：`initErrorReport({ dsn: DSN, ... })`、そのあと送る3つの関数／期待：例外を投げず偽を返す。`captureException`・`captureMessage`・`addBreadcrumb` は呼ばれない／U7-5
+- T065 単体／前提：偽物の `init` が例外を投げる／操作：`initErrorReport({ dsn: DSN, ... })`、そのあと送る3つの関数／期待：例外を投げず偽を返す。`setUser`・`captureException`・`captureMessage`・`addBreadcrumb` は呼ばれない／U7-5
 - T066 単体／前提：起動済み、偽物の `captureException`・`captureMessage`・`addBreadcrumb` が例外を投げる／操作：送る3つの関数／期待：どれも例外を投げない。偽物の3つがそれぞれ1回呼ばれている（例外を投げる経路を通った）／U7-6
 - T067 単体／前提：起動済み、すべての読み取りで例外を投げる Proxy／操作：`reportError('x.y', proxy, {})`／期待：例外を投げず、`captureException` の1つ目の引数が `message` `'x.y'` の `Error` で、`stack`・`cause` は `undefined`／U7-6
 - T068 単体／前提：起動済み／操作：`reportMessage('smartAlarm.processHandoff', { requestId: 'r1', opened: false, at: '23:10' })`／期待：`captureMessage` が `('smartAlarm.processHandoff', { level: 'error', tags: { 'log.name': 'smartAlarm.processHandoff' }, extra: { requestId: 'r1', opened: false, at: '[date]' } })`。`setTag`・`setExtra` は呼ばれない／U7-7
@@ -488,7 +492,9 @@
 - 2026-12-01 Sentry MCP の接続・認証が済んだ（人間が `/mcp` で確認）ため、3.6 のとおり CLAUDE.md の「外部サービス連携（要対応）」の項目を消した
 - 2026-12-01 impl 1ラウンド目：P0 0・P1 0・P2 15・要確認 2。人間の判断で P2 をすべて直す（3.2・3.3・3.4・3.7・5・6・テストリストの手順10）。要確認のうち logging.md 規則3の例外に `error-report-scrub.ts` を足す（人間の判断）。T078 が DSN のない環境で必ず通る点は test レビューで了承済みのため、そのまま
 - 2026-12-01 test 合格（手順10の追加・変更分。3ラウンド、人間の判断。P0/P1：0/3 → 0/3 → 0/1、各ラウンドの P1・P2・要確認は修正済み。要確認は自分で決めて 3.2・3.3 に記載）
-- TODO：位置（geo）を止める Sentry のプロジェクト設定をオンにしたあと、次に届くイベントで `user.geo` が消えたか確かめる
+- 2026-12-01 test 合格（位置の直しの追加・変更分：T060・T060a・T061a・T061b・T064・T064b・T065。2ラウンド。P0/P1：1/2 → 0/0、P2 は反映済み）
+- 2026-12-01 位置（geo）：プロジェクト設定「Prevent Storing of IP Addresses」をオンにしても `user.geo`（JP/Tokyo）が届いた（REACT-NATIVE-3・4）。一時的な変更で `user.ip_address: null` → 届いた、`'0.0.0.0'` → 届かない（REACT-NATIVE-5、`user` が null）を確かめ、`'0.0.0.0'` にする形を 3.2・3.3・3.4・U7-10 に足した（人間の判断は「null で上書き、効かなければ 0.0.0.0」）
+- 2026-12-01 事実：`err` のない `logger.error`（`captureMessage`）は、SDK がスタックを付けるため、Sentry の課題の題名が一番上のアプリの関数名（`quietly$argument_0`）になる。文言は `message` に入る。睡眠データは入らないので許す
 - TODO：開発ビルド・リリースビルドで確かめる（ネイティブのクラッシュ・ネイティブのパンくず・端末名・ソースマップ・描画中のエラー・expo-sqlite の DB の失敗の文言・SENTRY_AUTH_TOKEN なしの EAS Build。3.7）
 
 ## 修正履歴
@@ -496,3 +502,4 @@
 - 2026-12-01 実装中に、同期の DB 呼び出しでは Drizzle がエラーを DrizzleQueryError で包まないと分かったため、3.2 に事実を書き足し、I1・T080 を本物の SQLite のエラーで確かめる形に直した（伏せる処理は守りとして残す）。T091 の確かめる部品を、オプションなしでいつも効く `@sentry/core` の `mcp-server` に直した
 - 2026-12-01 実機の確認（3.7）で、接続元 IP から Sentry のサーバーが出す位置（国・都市）が届くと分かったため、3.2 の表に「送らない（Sentry のプロジェクト設定で止める）」を足した（人間の判断）
 - 2026-12-01 impl レビュー1ラウンド目の P2 を直すため、伏せ方（英語・日本語の日付、10桁以上の数値、スタックの行の判定、形の違う項目）、`beforeSend`・`beforeBreadcrumb` の失敗時は送らない、空白だけの DSN、Hermes の `stack` の扱い、3.7 の確認項目を足した。logging.md 規則3の例外に `error-report-scrub.ts` を足した
+- 2026-12-01 実機の確認で、`user` がないと Sentry が接続元 IP から位置を推定すると分かったため、送るイベントと起動時のスコープの `user` を `{ ip_address: '0.0.0.0' }` にする形を足した（U7-10・T061a・T061b・T064b、T060・T060a・T064・T065 の期待を直した）
