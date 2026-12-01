@@ -61,6 +61,7 @@
 | 性能計測（tracing・profiling）・Sentry のログ機能（`enableLogs`） | 使わない（無効） | 今回の目的（失敗を調べる）に要らない。送るデータを増やさない |
 
 #### エラーの文言を伏せる決まり（純粋関数）
+- 実装時に確かめた事実（2026-12-01、drizzle-orm 0.45）：このアプリの DB の呼び出し（expo-sqlite・テストの better-sqlite3 の同期の `.run()` など）では、Drizzle はエラーを `DrizzleQueryError` で包まず、SQLite のエラー（`CHECK constraint failed: ...` など。SQL の値を含まない）をそのまま投げる。`DrizzleQueryError`（文言に `params:` を含む）で包むのは非同期・キャッシュの経路（`sqlite-core/session.js` の `queryWithCache`）だけ。根拠は Drizzle のソース（`expo-sqlite/session.js`・`better-sqlite3/session.js` は `queryWithCache` を使わない）と、better-sqlite3 での実測（T080）。expo-sqlite のエラーの文言そのものは実機で確かめる（3.7）。下の `params:` の決まりと作り直しは、その経路や今後の変更（ライブラリの更新・別の呼び出し方）に備える守りとして残す
 次の順に置き換える。1つの文言のどこに出ても、何回出ても置き換える。
 1. `params:` から後ろをすべて削り、`params: [omitted]` にする（Drizzle の「Failed query: ... params: ...」）
 2. 日付・時刻らしき部分を `[date]` に置き換える
@@ -152,7 +153,7 @@
 - `package.json`：`npx expo install @sentry/react-native` で追加する。このとき `app.json` の `plugins` に `@sentry/react-native` が自動で足されることがある（ドキュメント）。足されたら、手順1で下の形（`@sentry/react-native/expo` と組織・プロジェクトの設定）に直す
 - `app.json`：`plugins` に `["@sentry/react-native/expo", { "url": "https://sentry.io/", "organization": "ffda9e6b919a", "project": "react-native" }]` を足す（slug は秘密値ではない）
 - `metro.config.js`：`getDefaultConfig` を `@sentry/react-native/metro` の `getSentryExpoConfig(__dirname)` に置き換える（スタックを元のコードの位置に戻す Debug ID を付けるため）。sql の読み込み・blockList は今のまま残す
-  - `getSentryExpoConfig` は自分の `resolver.resolveRequest` を設定する（Sentry のソースで確認。Sentry の中のスマホで使わない部品（画面の録画・意見の送信の Web 版など）を、バンドルに入れないよう空のモジュールに解決する）。画面確認モードの差し替えは、今は `context.resolveRequest` だけを呼んでいるので、Sentry の `resolveRequest` を消してしまう。差し替えは「前に設定されていた `resolveRequest` があればそれを、なければ `context.resolveRequest` を呼ぶ」形に直す
+  - `getSentryExpoConfig` は自分の `resolver.resolveRequest` を設定する（`@sentry/react-native` 8.28.1 のソースで確認。オプションなしでいつも効くのは、`@sentry/core` の中のサーバー専用部品（`mcp-server`・`integrations/http` など）を iOS・Android で空のモジュールに解決するもの。画面の録画・意見の送信の部品を空にするのは `includeWebReplay: false`・`includeWebFeedback: false` を渡したときだけで、今回は渡さない（使わない部品がバンドルに入るだけで、起動しないので送らない））。画面確認モードの差し替えは、今は `context.resolveRequest` だけを呼んでいるので、Sentry の `resolveRequest` を消してしまう。差し替えは「前に設定されていた `resolveRequest` があればそれを、なければ `context.resolveRequest` を呼ぶ」形に直す。前の `resolveRequest` には受け取った引数をそのまますべて渡す（Sentry の resolver は4つ目の引数 `oldMetroModuleName` も使うため）
 - `.env.example`（新規・コミットする）：`EXPO_PUBLIC_SENTRY_DSN=` の行と、値は `.env.local` に書くことの説明
 - 人間がする設定（コードの外）：
   - Sentry のプロジェクト作成（済み）
@@ -216,6 +217,7 @@
 - 届いたイベントに、睡眠の時刻・一覧のラベル・URL の起床日・端末名が入っていないか（パンくず・文言・追加の情報・端末の情報を Sentry の画面で目で見る）。特にネイティブのクラッシュ（`beforeSend` を通らない）に付くもの：ネイティブ側のパンくず、JS で足した `logger` のパンくず（伏せてあるか）、端末名、タグ・追加の情報が残っていないか。届いていたら 3.1 の判断に従う
 - セッションが送られていないか（Sentry の Releases の画面にセッションの数が出ないか）
 - 描画中のエラー（`wrap` なし）が届くか
+- DB の失敗（制約違反など。確かめるための一時的な変更で起こし、コミットしない）が届き、expo-sqlite のエラーの文言・追加の情報に睡眠の時刻が入っていないか（3.2 の事実を expo-sqlite で確かめる）
 - `SENTRY_AUTH_TOKEN` がない EAS Build が失敗しないか（失敗するなら `SENTRY_DISABLE_AUTO_UPLOAD=true` を足すか決める）
 - 画面確認モード（`npm run preview:go`）で、偽物への差し替えが今までどおり効くか
 
@@ -286,10 +288,11 @@
 - U9 Jest の準備（`tests/unit/lib/error-report-init.test.ts`）：`error-report-init.ts` を `jest.isolateModules` で読み込んでも `init` が呼ばれない（DSN の環境変数を消す準備が効いていること。手順1の確認をテストに残す）。DSN のない環境（CI など）では必ず通り何も守らないので、テストの説明にそう書く。DSN を設定したシェルで `--no-cache` を付けて走らせたときにだけ意味を持つ
 
 ### 中間（`tests/integration/`）
-- I1 DB の失敗が伏せて送られる（`tests/integration/lib/error-report.test.ts`。対象は `error-report.ts` を本物の DB の失敗で通すこと）
+- I1 DB の失敗が、元のエラーのほかの値を写さずに送られる（`tests/integration/lib/error-report.test.ts`。対象は `error-report.ts` を本物の DB の失敗で通すこと）
   - 前提：テスト用 SQLite に本物のマイグレーションを当てる（既存の中間テストと同じ作り）。`startErrorReport` で DSN を設定して起動する
-  - 操作：`sleep_sessions` に CHECK 制約（`end_at > start_at`）に違反する行（睡眠の時刻のエポックミリ秒を持つ）を Drizzle で書き込み、本物の `DrizzleQueryError` を起こす。それを `logger.error('sleepRecord.sync', { requestId, err })` に渡す
-  - 期待：偽の `captureException` に渡ったエラーに `params`・`query` がない。そのエラーと、その `cause` の文言を `exception.values` に並べたイベント（SDK が原因のエラーを並べる形。`[{ value: cause の文言 }, { value: 作り直したエラーの文言 }]`）を作り、`init` に渡された `beforeSend` に通すと、文言に `params:` の後ろ・エポックミリ秒・日時が残らず、`cause` の文言（`CHECK constraint failed`）は残る
+  - 操作：`sleep_sessions` に CHECK 制約（`end_at > start_at`）に違反する行（睡眠の時刻のエポックミリ秒を持つ）を、アプリと同じ同期の `.run()` で書き込む。投げられた SQLite のエラー（同期の呼び出しでは `DrizzleQueryError` で包まれない。3.2）を `logger.error('sleepRecord.sync', { requestId, err })` に渡す
+  - 期待：偽の `captureException` に渡ったエラーは元と別の `Error` で、種類・文言を写し、元のほかの値（`code`）を持たない。`beforeSend` に通した文言に睡眠の時刻・日付が残らない（今の SQLite のエラーの文言には値が入らないので、これは今後の経路への守り）
+  - `DrizzleQueryError`（文言の `params:`・`params` を持つエラー）を伏せることは、単体の T010・T020・T022・T063 で確かめる
 
 ### E2E
 - なし。Sentry へ届くことは Jest でも Maestro でも確かめられないため、3.7 で人間が Sentry の画面で確かめる
@@ -306,7 +309,7 @@
 4. Sentry の窓口（U7）：Red → Green
 5. 起動と送り先の登録（U5・U8）：`error-report-start.ts` がない状態で Red → Green。そのあと U9 を書き（`error-report-init.ts` がない状態で Red）、`error-report-init.ts` と `_layout.tsx` の import を足して Green。既存テストがすべて通ること
 6. DB の失敗の流れ（I1）：手順2〜5で部品ができているため、書いた時点で通る見込み。Red を確かめるため、先に I1 を書いて `toSendableError` の作り直しを一時的に外したときに落ちることを確かめてから戻す（testing.md「先に RED を確認する」）
-7. `app.json`・`metro.config.js`（7 の `npx expo export` で確かめる）
+7. `app.json`・`metro.config.js`（7 の `npx expo export` で確かめる）。T091 の Red の確かめ方に従い、`getSentryExpoConfig` への置き換え → 差し替えを直す前の書き出しで落ちることを確かめる → 差し替えを直す、の順
 8. 3.7 の確認手順を `tools/expo-go-preview/README.md` に
 9. 人間が Expo Go（画面確認モード）で、わざとエラーを起こして Sentry に届くか・中身に睡眠データがないかを確かめる（確かめるための一時的なボタンなどはコミットしない）
 
@@ -315,7 +318,7 @@
 - `npm run lint`
 - `npx tsc --noEmit`
 - `npx expo export --platform android`・`--platform ios`（metro の設定の変更を確かめる）
-- `EXPO_GO_PREVIEW=1 npx expo export --platform ios`（画面確認モードの差し替えが残っていること）
+- T091 の2つの `npx expo export --source-maps`（画面確認モードの差し替えが残っていること・Sentry の `resolveRequest` が効いていること）
 - `npx drizzle-kit generate` で差分が出ないこと（テーブルは変えない）
 
 ## 8. スコープ外
@@ -422,19 +425,25 @@
 - T079 確認手順（一度だけの手作業。残るテストではない）／前提：シェルで `EXPO_PUBLIC_SENTRY_DSN=<DSN>` を設定／操作：`npx jest --no-cache tests/unit/lib/error-report-init.test.ts`／期待：通る（通らなければ作業を止めて相談する。設計書 3.4）。結果は設計書の「レビュー記録」に1行残す／U9
 
 ### 手順6 DB の失敗の流れ（中間）：`tests/integration/lib/error-report.test.ts`
-- T080 中間／前提：`createTestDb()`（本物のマイグレーション）。`startErrorReport({ dsn: DSN, isExpoGo: false, isDev: true })` で起動（Sentry は偽物）。`afterEach` で DB を消し、`setLogReporter(null)`／操作：Drizzle で `sleep_sessions` に `{ id: 's1', sourceId: 's1', startAt: 1764107400000, endAt: 1764107400000, wakeDate: '2026-11-25', asleepMinutes: 480, hasStages: 0 }`（ほかの制約は満たし、CHECK `end_at > start_at` にだけ違反）の行を書き込み、投げられたエラーを `logger.error('sleepRecord.sync', { requestId: 'r1', err })` に渡す／期待：
-  - 投げられたエラーの名前が `DrizzleQueryError` で、`params` に `1764107400000` を持つ（前提の確認）
-  - `captureException` の1つ目の引数は `params`・`query` を持たない。`cause` を持ち、その文言に `CHECK constraint failed: sleep_sessions_end_after_start` を含む
-  - `{ exception: { values: [{ value: cause の文言 }, { value: 作り直したエラーの文言 }] } }` を `init` に渡された `beforeSend` に通した結果の `JSON.stringify` に、`1764107400000`・`2026-11-25` が出ない。2件目の文言は `params: [omitted]` を含み、1件目は `CHECK constraint failed: sleep_sessions_end_after_start` を含む
-  - Red の確かめ方：`toSendableError` の作り直しを一時的に外して（元のエラーを返す）落ちることを確かめてから戻す（設計書 6 の手順6）
+- T080 中間／前提：`createTestDb()`（本物のマイグレーション）。同じ `jest.isolateModules` の中で、偽の `@sentry/react-native`・`logger`・`error-report-start` を取り出し（登録した送り先と `logger.error` を同じモジュールにし、送り先を持ち越さない）、`startErrorReport({ dsn: DSN, isExpoGo: false, isDev: true })` で起動。`afterEach` で DB を消す／操作：Drizzle で `sleep_sessions` に `{ id: 's1', sourceId: 's1', startAt: 1764107400000, endAt: 1764107400000, wakeDate: '2026-11-25', asleepMinutes: 480, hasStages: 0 }`（ほかの制約は満たし、CHECK `end_at > start_at` にだけ違反）の行をアプリと同じ同期の `.run()` で書き込み、投げられたエラーを `logger.error('sleepRecord.sync', { requestId: 'r1', err })` に渡す／期待：
+  - 投げられたエラーは SQLite のエラー（`code: 'SQLITE_CONSTRAINT_CHECK'` を持つ）で、文言に `CHECK constraint failed: sleep_sessions_end_after_start` を含む（前提の確認。同期の呼び出しでは `DrizzleQueryError` で包まれない。3.2）
+  - `captureException` の1つ目の引数は元と別の `Error` で、`name` が `'SqliteError'`、文言は元と同じ、`Object.hasOwn(r, 'code')` が偽（元のエラーのほかの値を写さない。I1 が守るのはここ）。2つ目の引数は `{ tags: { 'log.name': 'sleepRecord.sync' }, extra: { requestId: 'r1' } }`
+  - `{ exception: { values: [{ value: 送ったエラーの文言 }] } }` を `init` に渡された `beforeSend` に通した結果の `JSON.stringify` に、`1764107400000`・`2026-11-25` が出ず、文言は `CHECK constraint failed: sleep_sessions_end_after_start` を含む。今の SQLite のエラーの文言には値が入らないので、この確かめは今は落ちない（今後、文言に値が入る経路ができたときの守り）
+  - `DrizzleQueryError`（`params:` を含む文言・`params` を持つエラー）を伏せることは、単体の T010・T020・T022・T063 で確かめる
+  - Red の確かめ方：`toSendableError` の作り直しを一時的に外して（元のエラーを返す）落ちることを確かめてから戻す（設計書 6 の手順6。落ちるのは2つ目の期待）
   ／I1
 
 ### 手順7 設定（回帰）
 - T090 回帰／操作：`npx expo export --platform android`・`--platform ios`／期待：成功（`getSentryExpoConfig`・`app.json` のプラグイン）／7
-- T091 回帰／操作：`EXPO_GO_PREVIEW=1 npx expo export --platform ios --source-maps` と、`npx expo export --platform ios --source-maps`（通常）／期待：どちらも成功し、出力のソースマップ（`dist/**/*.map`）の `sources` について次を確かめる（バイトコードのバンドルにはパスが残らないため、ソースマップで見る。7・3.4。差し替えが Sentry の `resolveRequest` とつながっていること）
-  - 画面確認モード：`tools/expo-go-preview/fake-alarm-scheduler.ts` が入っている。`node_modules/react-native-alarm-scheduler/` は入っていない
-  - 通常（対照）：`node_modules/react-native-alarm-scheduler/` が入っている。`tools/expo-go-preview/` は入っていない（「入っていない」の確かめが空振りでないことを示す）
-  - 両方：Sentry が空にする部品（画面の録画の部品）が入っていない。部品のパッケージ名は手順1で `@sentry/react-native` を入れたあと、その版の metro のソース（`getSentryExpoConfig` の `withSentryResolver`）で確かめてこの項目に書き足し、書き足したら test レビューを再実行する（この時点では未定）
+- T091 回帰／前提：tree shaking を有効にする設定（`EXPO_UNSTABLE_TREE_SHAKING` など）を付けない。出力先 `dist/preview`・`dist/normal` を先に消す（前の実行の出力を混ぜない。`dist/` は `.gitignore` 済み）／操作：`EXPO_GO_PREVIEW=1 npx expo export --platform ios --source-maps --output-dir dist/preview` と、`npx expo export --platform ios --source-maps --output-dir dist/normal`／期待：どちらも成功する。それぞれの出力のソースマップ（`**/*.map`）の `sources` の各要素を、部分一致で照らし合わせて次を確かめる（`sources` は絶対パスで出ることがあり、`@sentry/*` は esm・cjs のどちらが選ばれるか決め打ちしないため、前方一致・完全一致・特定の build のパスにしない。バイトコードのバンドルにはパスが残らないので、ソースマップで見る。7・3.4。差し替えが Sentry の `resolveRequest` とつながっていること）
+  - 画面確認モード：`tools/expo-go-preview/fake-alarm-scheduler.ts`・`tools/expo-go-preview/fake-healthkit.ts` が入っている。`node_modules/react-native-alarm-scheduler/`・`node_modules/@kingstinct/react-native-healthkit/` は入っていない
+  - 通常（対照）：`node_modules/react-native-alarm-scheduler/`・`node_modules/@kingstinct/react-native-healthkit/` が入っている。`tools/expo-go-preview/` は入っていない（「入っていない」の確かめが空振りでないことを示す）
+  - 両方：`node_modules/@sentry/core/build/` を含む要素がある（対照。サーバー専用部品を読み込む元の `@sentry/core` がバンドルにある）のに、`node_modules/@sentry/core/build/` と `/integrations/mcp-server/` の両方を含む要素はない（Sentry の `resolveRequest` が iOS で空にしている証拠）
+  - 照合のしかた：`node -e` で出力先の `**/*.map` をすべて読み、`sources` を1つの一覧に集め、各条件の文字列を部分一致で含む要素の数を出す（ある＝1以上、ない＝0）。コミットするスクリプトにはしない
+  - 前の `resolveRequest` に引数をすべて（4つ目の `oldMetroModuleName` も）渡すことは、`@sentry/core` の `mcp-server` が `moduleName` だけで判定に当たるため T091 では見分けられない。impl レビューでコードを見て確かめる（見る形：画面確認モードの差し替えの関数が、受け取った引数を `(...rest)` などで欠けずに前の `resolveRequest` へ渡し、前の `resolveRequest` がないときだけ `context.resolveRequest` を呼ぶ）
+  - Red の確かめ方：手順7で先に `getSentryExpoConfig` だけに置き換え、画面確認モードの差し替えを直す前（`context.resolveRequest` だけを呼ぶ状態）で `EXPO_GO_PREVIEW=1` の書き出しをする。そこで `node_modules/@sentry/core/build/` と `/integrations/mcp-server/` の両方を含む要素が「ある」（＝この確かめが落ちる）ことを確かめてから差し替えを直す（空振りでないことを示す）
+  - iOS だけで確かめ、Android・`fake-health-connect.ts` は見ない：画面確認モードの差し替えと Sentry の `resolveRequest` のつなぎ方は1つの関数で、OS によらないため（差し替えの一覧の残りも同じ関数を通る）
+  - 根拠（`@sentry/react-native` 8.28.1 時点。版を上げたら見直す）：`dist/js/tools/metroconfig.js` の `getSentryExpoConfig` は、オプションによらず `withSentryExcludeServerOnlyResolver` を掛ける。これは `@sentry/core` から読み込まれる `/(mcp-server|integrations/(http|...)|...)/` に当たるモジュールを iOS・Android で空にし、前の `resolveRequest` を呼び継ぐ
 - T092 回帰／操作：`npx drizzle-kit generate`／期待：差分なし／7
 - T093 回帰（依存の向き）／操作：`grep -rln "@sentry/react-native" src` と `grep -n "error-report" src/lib/logger.ts`／期待：1つ目は `src/lib/error-report.ts` だけ。2つ目は何も出ない（`logger.ts` は `error-report*` を import しない）。あわせて `grep -nE "from '(react|react-native)'" src/lib/logger.ts` と `grep -n "import.*logger" src/lib/error-report.ts` が何も出ない／3.4
 
@@ -445,7 +454,9 @@
 <!-- ai-review スキルが合格時に1行ずつ追記する（例：- 2026-11-18 plan 合格（1ラウンド）） -->
 - 2026-12-01 plan 合格（4ラウンド、人間の判断。P0/P1：1/5 → 0/3 → 1/4 → 0/3、各ラウンドの P1・P2 は修正済み。手順0の要件・ルールの更新を同じコミットに含める）
 - 2026-12-01 test 合格（3ラウンド、人間の判断。P0/P1：1/5 → 0/5 → 0/3、各ラウンドの P1・P2 は修正済み）
-- TODO：T091 の「Sentry が空にする部品」の名前は手順1で確かめて書き足し、test レビューを再実行する
+- TODO（済み）：T091 の「Sentry が空にする部品」は手順1でソースを確かめて書き足し（オプションなしでいつも効く `@sentry/core` のサーバー専用部品 `mcp-server`）、test レビューを再実行する
+- 2026-12-01 test 合格（実装中の追加・変更分：T091・T080・I1。T091 は3回の再レビューのあと、I1 の直しを含めて P0・P1 0。P2 は反映済み）
 
 ## 修正履歴
 <!-- 既存機能の修正時に1行ずつ追記する（例：- 2026-12-01 ログイン失敗時のロック回数を5回に変更） -->
+- 2026-12-01 実装中に、同期の DB 呼び出しでは Drizzle がエラーを DrizzleQueryError で包まないと分かったため、3.2 に事実を書き足し、I1・T080 を本物の SQLite のエラーで確かめる形に直した（伏せる処理は守りとして残す）。T091 の確かめる部品を、オプションなしでいつも効く `@sentry/core` の `mcp-server` に直した
