@@ -1,3 +1,5 @@
+// エラー監視の起動（設計書 05 の 3.4）。最初の描画より前に動かすため、副作用のための import 1行だけを書く
+import '@/lib/error-report-init';
 import { SleepRecordSyncProvider } from '@/features/sleep-record/sleep-record-sync-provider';
 import { SmartAlarmHandoffProvider } from '@/features/smart-alarm/smart-alarm-handoff-provider';
 import { MigrationGate } from '@/lib/migration-gate';

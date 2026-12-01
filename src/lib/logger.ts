@@ -50,14 +50,71 @@ function format(name: string, fields: LogFields): string {
   }
 }
 
+/** エラー監視への送り先（設計書 05 の 3.2）。logger は送り先を知らず、登録されたものを呼ぶだけ */
+export type LogReporter = {
+  error: (name: string, err: unknown, summary: LogFields) => void;
+  message: (name: string, summary: LogFields) => void;
+  breadcrumb: (level: 'info' | 'warn', name: string, summary: LogFields) => void;
+};
+
+let reporter: LogReporter | null = null;
+
+/** 送り先を登録する（null で外す）。エラー監視の起動の部品が、Sentry を起動できたときだけ呼ぶ */
+export function setLogReporter(next: LogReporter | null): void {
+  reporter = next;
+}
+
+/** 送り先へ渡す要約：err 以外を console と同じく伏せる。作る途中で例外が起きたら { logFailed: true } */
+function summaryOf(fields: LogFields): LogFields {
+  try {
+    const out: LogFields = {};
+    for (const [key, value] of Object.entries(fields)) {
+      if (key === 'err') continue;
+      const masked = mask(value);
+      if (masked !== SKIP) out[key] = masked;
+    }
+    return out;
+  } catch {
+    return { logFailed: true };
+  }
+}
+
+/**
+ * 送り先を呼ぶ。送り先の失敗は記録も伝播もしない（logging.md 規則3の例外。送る処理はアプリの動作に関係せず、
+ * ログを出すと送信が繰り返しうるため）
+ */
+function report(send: (target: LogReporter) => void): void {
+  const target = reporter;
+  if (!target) return;
+  try {
+    send(target);
+  } catch {
+    // 何もしない
+  }
+}
+
 function info(name: string, fields: LogFields): void {
   console.info(format(name, fields));
+  report((target) => target.breadcrumb('info', name, summaryOf(fields)));
 }
 function warn(name: string, fields: LogFields): void {
   console.warn(format(name, fields));
+  report((target) => target.breadcrumb('warn', name, summaryOf(fields)));
 }
 function error(name: string, fields: LogFields): void {
   console.error(format(name, fields));
+  report((target) => {
+    let err: unknown;
+    try {
+      err = fields.err;
+    } catch {
+      // err を読めないので、エラーとして送れない
+      target.message(name, { logFailed: true });
+      return;
+    }
+    if (err === undefined || err === null) target.message(name, summaryOf(fields));
+    else target.error(name, err, summaryOf(fields));
+  });
 }
 
 export const logger = { info, warn, error };

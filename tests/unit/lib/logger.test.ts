@@ -1,6 +1,6 @@
 import vm from 'node:vm';
 
-import { logger } from '@/lib/logger';
+import { logger, setLogReporter, type LogReporter } from '@/lib/logger';
 
 describe('logger', () => {
   let infoSpy: jest.SpyInstance;
@@ -208,5 +208,182 @@ describe('logger', () => {
 
     expect(JSON.parse(errorSpy.mock.calls[0][0]).err).toBeNull();
     expect(JSON.parse(errorSpy.mock.calls[1][0])).toEqual({ name: 'a.c' });
+  });
+});
+
+// 設計書 05 のテストリスト（T050〜T057）：エラー監視への送り先
+describe('logger の送り先', () => {
+  const SLEEP_OBJECT = {
+    startAt: 1764107400000,
+    endAt: 1764136200000,
+    stages: [{ stage: 'deep' }],
+  };
+  let reporter: { [K in keyof LogReporter]: jest.Mock };
+  let infoSpy: jest.SpyInstance;
+  let warnSpy: jest.SpyInstance;
+  let errorSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {});
+    warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    reporter = { error: jest.fn(), message: jest.fn(), breadcrumb: jest.fn() };
+    setLogReporter(reporter);
+  });
+
+  afterEach(() => {
+    setLogReporter(null);
+    jest.restoreAllMocks();
+  });
+
+  /** 読むと例外を投げる getter を key に持つ fields */
+  function throwingFields(
+    key: string,
+    rest: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    const fields = { ...rest };
+    Object.defineProperty(fields, key, {
+      enumerable: true,
+      get() {
+        throw new Error(`read ${key}`);
+      },
+    });
+    return fields;
+  }
+
+  const lastJson = (spy: jest.SpyInstance) => JSON.parse(spy.mock.calls.at(-1)[0]);
+
+  // T050
+  it('error に Error を渡すと、送り先の error に name・同じエラー・伏せた要約が渡る', () => {
+    const err = new Error('boom');
+    logger.error('a.b', { requestId: 'r1', count: 2, raw: SLEEP_OBJECT, err });
+    expect(reporter.error).toHaveBeenCalledTimes(1);
+    expect(reporter.error).toHaveBeenCalledWith('a.b', err, {
+      requestId: 'r1',
+      count: 2,
+      raw: '[omitted]',
+    });
+    expect(reporter.error.mock.calls[0][1]).toBe(err);
+    expect(reporter.message).not.toHaveBeenCalled();
+    expect(reporter.breadcrumb).not.toHaveBeenCalled();
+  });
+
+  // T051
+  it('Error の形でない err も、作り直さずに送り先の error に渡す', () => {
+    logger.error('a.b', { err: 'text' });
+    logger.error('a.b', { err: SLEEP_OBJECT });
+    expect(reporter.error).toHaveBeenNthCalledWith(1, 'a.b', 'text', {});
+    expect(reporter.error).toHaveBeenNthCalledWith(2, 'a.b', SLEEP_OBJECT, {});
+    expect(reporter.error.mock.calls[1][1]).toBe(SLEEP_OBJECT);
+  });
+
+  // T051a
+  it('undefined・null 以外は偽の値でも、エラーとして送り先の error に渡す', () => {
+    logger.error('a.b', { err: 0 });
+    logger.error('a.b', { err: '' });
+    logger.error('a.b', { err: false });
+    expect(reporter.error.mock.calls).toEqual([
+      ['a.b', 0, {}],
+      ['a.b', '', {}],
+      ['a.b', false, {}],
+    ]);
+    expect(reporter.message).not.toHaveBeenCalled();
+  });
+
+  // T052
+  it('err がない・undefined・null なら、送り先の message に name と要約が渡る', () => {
+    logger.error('a.b', { opened: false });
+    logger.error('a.b', { err: undefined });
+    logger.error('a.b', { err: null });
+    expect(reporter.message.mock.calls).toEqual([
+      ['a.b', { opened: false }],
+      ['a.b', {}],
+      ['a.b', {}],
+    ]);
+    expect(reporter.error).not.toHaveBeenCalled();
+  });
+
+  // T053
+  it('info・warn はパンくずとして送り先の breadcrumb に渡し、error・message は呼ばない', () => {
+    logger.info('a.b', { count: 1, raw: SLEEP_OBJECT });
+    logger.warn('a.b', { count: 1 });
+    expect(reporter.breadcrumb.mock.calls).toEqual([
+      ['info', 'a.b', { count: 1, raw: '[omitted]' }],
+      ['warn', 'a.b', { count: 1 }],
+    ]);
+    expect(reporter.error).not.toHaveBeenCalled();
+    expect(reporter.message).not.toHaveBeenCalled();
+  });
+
+  // T054
+  it('送り先が例外を投げても、logger は例外を投げず、console に出す', () => {
+    const boom = () => {
+      throw new Error('reporter');
+    };
+    const thrower = { error: jest.fn(boom), message: jest.fn(boom), breadcrumb: jest.fn(boom) };
+    setLogReporter(thrower);
+
+    expect(() => logger.error('a.b', { err: new Error('boom') })).not.toThrow();
+    expect(lastJson(errorSpy)).toEqual(
+      expect.objectContaining({ name: 'a.b', err: expect.objectContaining({ message: 'boom' }) }),
+    );
+    expect(() => logger.error('a.b', { count: 1 })).not.toThrow();
+    expect(lastJson(errorSpy)).toEqual({ name: 'a.b', count: 1 });
+    expect(() => logger.info('a.b', { count: 1 })).not.toThrow();
+    expect(lastJson(infoSpy)).toEqual({ name: 'a.b', count: 1 });
+    expect(() => logger.warn('a.b', { count: 1 })).not.toThrow();
+    expect(lastJson(warnSpy)).toEqual({ name: 'a.b', count: 1 });
+
+    expect(thrower.error).toHaveBeenCalledTimes(1);
+    expect(thrower.message).toHaveBeenCalledTimes(1);
+    expect(thrower.breadcrumb).toHaveBeenCalledTimes(2);
+  });
+
+  // T055
+  it('送り先を外すと呼ばれず、console の出力は今までと同じ', () => {
+    setLogReporter(null);
+    logger.error('a.b', { err: new Error('boom') });
+    const withErr = lastJson(errorSpy);
+    expect(withErr).toEqual(
+      expect.objectContaining({
+        name: 'a.b',
+        err: expect.objectContaining({ type: 'Error', message: 'boom', stack: expect.any(String) }),
+      }),
+    );
+    logger.error('a.b', { count: 1 });
+    expect(errorSpy.mock.calls.at(-1)[0]).toBe('{"name":"a.b","count":1}');
+    logger.info('a.b', { count: 1 });
+    expect(infoSpy.mock.calls.at(-1)[0]).toBe('{"name":"a.b","count":1}');
+    logger.warn('a.b', { count: 1 });
+    expect(warnSpy.mock.calls.at(-1)[0]).toBe('{"name":"a.b","count":1}');
+
+    expect(reporter.error).not.toHaveBeenCalled();
+    expect(reporter.message).not.toHaveBeenCalled();
+    expect(reporter.breadcrumb).not.toHaveBeenCalled();
+  });
+
+  // T056
+  it('要約を作る途中で例外が起きたら、要約を { logFailed: true } にして送る', () => {
+    const err = new Error('boom');
+    expect(() => logger.error('a.b', throwingFields('bad', { err }))).not.toThrow();
+    expect(reporter.error).toHaveBeenCalledWith('a.b', err, { logFailed: true });
+
+    expect(() => logger.error('a.b', throwingFields('bad'))).not.toThrow();
+    expect(reporter.message).toHaveBeenCalledWith('a.b', { logFailed: true });
+
+    expect(() => logger.info('a.b', throwingFields('bad'))).not.toThrow();
+    expect(() => logger.warn('a.b', throwingFields('bad'))).not.toThrow();
+    expect(reporter.breadcrumb.mock.calls).toEqual([
+      ['info', 'a.b', { logFailed: true }],
+      ['warn', 'a.b', { logFailed: true }],
+    ]);
+    expect(lastJson(errorSpy)).toEqual({ name: 'a.b', logFailed: true });
+  });
+
+  // T057
+  it('err を読むと例外を投げるなら、送り先の message に { logFailed: true } を渡す', () => {
+    expect(() => logger.error('a.b', throwingFields('err', { count: 1 }))).not.toThrow();
+    expect(reporter.message).toHaveBeenCalledWith('a.b', { logFailed: true });
+    expect(reporter.error).not.toHaveBeenCalled();
   });
 });

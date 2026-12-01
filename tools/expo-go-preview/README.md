@@ -23,3 +23,19 @@ npm run preview:go
 - iPhone の Expo Go に、上と同じ Expo のアカウントでログインしておくと、Expo Go の画面に開発サーバーが出る（または表示された QR コードをカメラで読む）
 - 画面の構成は実機で触って直す前提（設計書 `docs/features/03_smart-alarm.md`）。気づいたことは PR のコメントへ
 - Expo Go で開けないときは、`npx expo install --check` で版のずれを確かめる（Expo Go に入っている版と合わないと開けない）
+
+## エラー監視（Sentry）を確かめる
+
+設計書 `docs/features/05_error-monitoring.md` の 3.7 のうち、Expo Go で確かめられるもの。結果は同じ設計書の「レビュー記録」に TODO として残す。
+
+1. `.env.local` に `EXPO_PUBLIC_SENTRY_DSN=<DSN>` を書く（コミットしない。`.env.example` を参照）。書いていなければ Sentry は起動しない
+2. わざとエラーを起こす変更を一時的に足す（**コミットしない**。確かめたら `git checkout` で戻す）。例：
+   - 未処理の例外：どこかのボタンの処理の先頭に `throw new Error('sentry check 2026-11-25T23:10:00.000Z 1764107400000')`
+   - `logger.error`：同じところで `logger.error('preview.check', { count: 1, note: '23:10', err: new Error('sentry check 23:10') })`
+3. `npm run preview:go` で開き、その操作をする
+4. Sentry（組織 `ffda9e6b919a`・プロジェクト `react-native`）の Issues に、environment `expo-go` で届くかを見る。届いたら次を目で確かめる
+   - 文言の日時・時刻・長い数字が `[date]`・`[number]` になっている
+   - パンくずは分類 `log` だけで、文言・値が伏せてある。タップ・画面の移動・console のパンくずがない
+   - 端末名（Device の Name）・IP アドレス・ユーザーがない
+   - Releases にセッションの数が出ていない
+- Expo Go で Sentry が動くかはドキュメントに書かれていない。届かなければ、そのことをレビュー記録に残す（ネイティブのクラッシュ・ソースマップは開発ビルド・リリースビルドで確かめる）
