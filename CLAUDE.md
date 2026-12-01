@@ -13,6 +13,7 @@
 - 時刻の入力：`@react-native-community/datetimepicker`（OS の時刻ピッカー）
 - グラフ：`victory-native`
 - ログ：ライブラリは使わず、`src/lib/logger.ts` の共通ログ関数を使う
+- エラー監視：Sentry（`@sentry/react-native`）。呼ぶのは `src/lib/error-report.ts` だけにする（送る前に睡眠データを伏せる処理を1か所に集めるため）。設計は `docs/features/05_error-monitoring.md`
 - テスト：単体・中間は Jest（`jest-expo`）＋ React Native Testing Library、E2E は Maestro
 - リント・フォーマット：ESLint（`eslint-config-expo`）＋ Prettier
 - ビルド：EAS Build（クラウド）
@@ -63,7 +64,7 @@
 ## 外部サービス連携（要対応）
 
 - Sentry MCP サーバーを接続・認証すること（`sentry-debug-issue` スキルの前提。未接続のあいだは同スキルを使えない）
-  - 接続前に Sentry の導入（プロジェクト作成・アプリへの SDK 組み込み）が要る。SDK の組み込みは技術スタック確定後に行う
+  - 接続前に Sentry の導入（プロジェクト作成・アプリへの SDK 組み込み）が要る。プロジェクトは作成済み（組織 `ffda9e6b919a`・プロジェクト `react-native`）。SDK の組み込みは `docs/features/05_error-monitoring.md` で行う
   - 接続が済んだら、この項目を削除する
 
 ## 開発ルールの適用

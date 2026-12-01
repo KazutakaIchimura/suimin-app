@@ -1,0 +1,335 @@
+# エラー監視（Sentry）
+
+## 1. 概要
+- アプリで起きたエラーを Sentry（外部のエラー監視サービス）へ送り、端末を手元に持っていなくても失敗の種類・場所・前後の出来事を調べられるようにする
+- 送るのは次の3つ
+  - 未処理の例外（JS）
+  - ネイティブのクラッシュ
+  - `logger.error` で記録した失敗（ヘルスケア・アラーム・DB の失敗の多くは画面で受け止めて「失敗しました」と出すため、未処理の例外にならない）
+- 睡眠データ（就寝・起床時刻、睡眠ステージなど）は送らない。エラーの文言・エラーの持つ値・パンくず（エラーの前の出来事の記録）・追加の情報は、端末の中で伏せてから送る（伏せる範囲は 3.2・3.3）
+- 送り先が設定されていない（DSN がない）ときは Sentry を起動せず、今までどおり端末のログだけを出す
+
+## 2. 背景
+- CLAUDE.md の「外部サービス連携（要対応）」：Sentry MCP サーバーを接続し、`sentry-debug-issue` スキルで失敗を調べられるようにする。その前提として、アプリへの SDK の組み込みが要る
+- 要件定義書の非機能要件は「データは端末内にのみ保存し、外部サーバーへ送信しない」で、Sentry の導入と矛盾していた
+  - 2026-12-01 人間の判断で要件を改める：睡眠データは外部へ送らない。エラー情報（種類・場所・伏せた文言・件数などの要約）だけはエラー監視サービスへ送る
+  - `docs/requirement.md` の非機能要件をこの設計書と一緒に直す（3.6）
+- 01〜04 の機能は、E2E・実機での確認が済んでいない。実機で使い始めたときに、起きた失敗を手元で再現しなくても調べられるようにしておく
+
+## 3. 詳細設計
+
+### 3.1 人間が決めたこと（2026-12-01、選択肢と長所・短所を示して質問した）
+| 項目 | 決めたこと | 選ばなかった案 |
+| --- | --- | --- |
+| 要件との矛盾 | 要件を改め、エラー情報の要約だけ送る | Sentry をやめる／実機ビルドができるまで保留 |
+| 送る環境 | Expo Go（画面確認モード）・開発ビルド・リリースのすべて。`environment` で区別する（名前は 3.2） | リリースビルドだけ |
+| 送る範囲 | 未処理の例外＋ネイティブのクラッシュ＋`logger.error` | 未処理の例外とクラッシュだけ |
+| エラーの文言 | 伏せて送る | 文言を送らない（種類・スタック・処理の名前だけ） |
+| アカウント | 既存の Sentry の組織（slug `ffda9e6b919a`、US リージョン）に React Native のプロジェクト（slug `react-native`）を作る（人間が作成済み） | 新規作成 |
+| セッション | 送らない（`enableAutoSessionTracking: false`。自分で提案し人間が了承） | 送る（クラッシュしなかった割合が分かる） |
+| 端末の情報 | SDK の既定で送り、端末名（iOS の「〇〇の iPhone」など）だけ消す。要件の文言を「端末とアプリの情報（機種・OS・言語・タイムゾーンなど）」に広げる | OS・機種・アプリの版だけ残す |
+| 送った時刻 | 許す。イベント・パンくずの時刻は送った事実に付くもので、睡眠データそのものではないと扱う（アラームの後の処理のエラーの時刻は起床時刻に近いことを承知のうえ） | アラームの処理のエラーは送らない |
+| ネイティブ側のパンくずが届いていたとき | 実機の確認（3.7）で見つけたら、止める設定を足す修正をこの設計書の修正履歴に残して行う。止められなければ改めて相談する。ネイティブのクラッシュに端末名が届いていたときも同じ扱いにする（`beforeSend` を通らず消せないため。自分で決めた） | 前もってネイティブの送信を止める（`enableNative: false`） |
+
+設計の初版で自分で決め、2026-12-01 人間が了承したこと：パンくずは `logger` のものだけ・文言の伏せ方・`Sentry.wrap` を使わない・Sentry を呼ぶのは `src/lib/error-report.ts` だけ・送る処理の失敗は記録も伝播もしない・`_layout.tsx` は import 1行で起動・要件とルールの変更を同じブランチで・DSN がなければ起動しない。
+
+### 3.2 用語と業務ルール
+- **DSN**：Sentry の送り先を表す URL。Sentry の仕様上、アプリに埋め込む公開の値で、秘密値ではない
+- **environment**：どの実行環境から送ったか
+  - `expo-go`：Expo Go（画面確認モード）。EAS のビルドの「preview」（プロファイル・環境）と取り違えないよう、`preview` という名前は使わない。EAS の preview でビルドしたものはリリースビルドなので `production` で届く
+  - `development`：開発ビルド（`__DEV__` が真）
+  - `production`：リリースビルド
+- **パンくず（breadcrumb）**：エラーの前に起きた出来事の記録。エラーと一緒に送られる
+
+#### 送るもの・送らないもの
+| 種類 | 扱い | 理由 |
+| --- | --- | --- |
+| エラーの種類（`TypeError` など）・スタック | 送る | 原因を調べるのに要る。コードの場所だけで睡眠データを含まない |
+| エラーの文言 | 伏せて送る（下記） | Drizzle の失敗の文言は、失敗した SQL と値（`params: ...`＝睡眠の時刻）を含む |
+| エラーが持つほかの値（`DrizzleQueryError` の `params`・`query`、03 の `CancelAfterScheduleError` の `at` など） | 送らない | 睡眠の時刻・アラームの時刻を持つ。送る前に、種類・文言・スタック・原因（`cause`）だけの新しいエラーに作り直す（下記） |
+| `logger` の処理の名前（`name`）と要約（件数・ID・所要時間など） | 送る（文字列の値は伏せる） | `src/lib/logger.ts` の `mask` が文字列・数値・真偽値以外を `[omitted]` にしている。睡眠データを渡さないのは今までどおり呼ぶ側の決まり（logging.md）。`mask` は文字列を素通しするため、文字列の値にも文言と同じ伏せ方をかける（二重の守り）。パンくずは足す時点で伏せる（ネイティブを有効にすると、JS で足したパンくずはネイティブ側へ写り、`beforeSend` を通らないネイティブのクラッシュにも付くため。3.3） |
+| 追加の情報（`extra`）のうち `logger` 以外が入れたもの（Error でない値を投げたときに SDK が入れる中身など） | 伏せる | 未処理の例外・未処理の Promise の失敗は `logger` を通らず、元の値のまま SDK に渡る。Error でない値（睡眠データのオブジェクトなど）を投げると、その中身が追加の情報に入りうる（3.3） |
+| 端末の情報（機種・OS の版・言語・タイムゾーン・画面・メモリなど。SDK の既定の `contexts`）・アプリの版 | 送る（SDK の既定）。ただし端末名（`contexts.device.name`）は消す | 端末ごとの不具合を切り分けるのに要る。睡眠データを含まない。端末名は持ち主の名前が入りうる（人間の判断） |
+| イベント・パンくずの時刻 | 送る（伏せられない） | 人間の判断（3.1）。睡眠データそのものではない |
+| IP アドレス・ユーザーの情報 | 送らない（`sendDefaultPii: false`、`beforeSend` で `user`・`request` を消す） | 要らない。アカウントのないアプリで、ユーザーの ID も持たない |
+| セッション（起動のたびの利用状況。release health） | 送らない（`enableAutoSessionTracking: false`） | エラーが起きなくても起動のたびに送られ、改めた要件の「エラーが起きたときに送る情報」に入らない。クラッシュしなかった割合は今回要らない（人間が了承） |
+| console のパンくず | 送らない | ライブラリの警告など、中身を制御できない文字列が入る。`logger` のパンくずは別に足す（下記） |
+| タップのパンくず | 送らない | 押した部品のラベルが入りうる。一覧のラベルには睡眠の時刻（例「就寝 23:10」）が入る |
+| 通信（xhr・fetch）のパンくず | 送らない | このアプリは外部と通信しない。Sentry 自身の送信のパンくずも要らない |
+| 画面の移動・アプリの状態（前面・背面）・端末の出来事のパンくず | 送らない | URL に起床日（`/sleep/2026-11-25`）が入る。起床日だけでは睡眠データではないが、記録がある日を示すため送らない。ほかは調べるのに要らない |
+| 画面の録画（Session Replay）・スクリーンショット・画面の構造 | 送らない（無効） | 画面に睡眠データが出ている |
+| 性能計測（tracing・profiling）・Sentry のログ機能（`enableLogs`） | 使わない（無効） | 今回の目的（失敗を調べる）に要らない。送るデータを増やさない |
+
+#### エラーの文言を伏せる決まり（純粋関数）
+次の順に置き換える。1つの文言のどこに出ても、何回出ても置き換える。
+1. `params:` から後ろをすべて削り、`params: [omitted]` にする（Drizzle の「Failed query: ... params: ...」）
+2. 日付・時刻らしき部分を `[date]` に置き換える
+   - ISO 形式の日時・日付（例 `2026-11-25T23:10:00.000Z`、`2026-11-25`）
+   - `/` 区切りの日付（例 `2026/11/25`、`2026/1/5`）と、年のない月日（例 `11/25`、`1/5`。数字1〜2桁の `/` 区切り）
+   - 時刻 `H:MM`・`HH:MM`・`HH:MM:SS`（例 `7:05`、`23:10`、`23:10:05`）。時・分の範囲（`24:00`・`99:99`）は見ない。当てすぎても調べる手がかりが少し減るだけで、伏せ漏れより安全なため
+   - `Date.prototype.toString()` の形（`Wed Nov 25 2026 ...`）は伏せない。このアプリのコードは日時を文言に入れるときにこの形を使わないため（ISO か `HH:MM`）
+3. 10桁以上の数字の並びを `[number]` に置き換える（エポックミリ秒・秒の時刻）
+- 9桁以下の数字は残す（例「Unknown Health Connect SDK status: 3」の `3`）
+- 当てすぎは許す：requestId（UUID）の中の数字の並び・`H:MM` に見える部分なども伏せうる。調べる手がかりが少し減るだけで、伏せ漏れより安全なため
+- 文言が文字列でない・空のときは、そのまま返す（何も足さない）
+- 伏せる途中の例外の扱いは、呼ぶ側（`scrubEvent`・`toSendableError`・パンくずの伏せ方）で決める（`scrubMessage` は文字列に正規表現をかけるだけで、例外の経路を持たない）
+
+#### 送るエラーの作り直し（純粋関数）
+- `logger.error` から送るエラーは、そのまま渡さず、次の値だけを写した新しい `Error` に作り直す
+  - `name`（種類）・`message`（文言。伏せる前の値。伏せるのは `beforeSend`）
+  - `stack`：1行ずつ見て、スタックの行（先頭の空白を除いて `at ` で始まり、`:<行>:<列>` または `:<行>:<列>)` で終わる行）はそのまま写し、それ以外の行（Hermes のスタックの1行目の `<種類>: <文言>` と、文言が改行を含むときの続きの行。文言に `params:` が入りうる）には文言と同じ伏せ方をかける。スタックの行を伏せないのは、行:列 の `12:34` を時刻として伏せてしまわないため
+  - 文言の続きの行がたまたまスタックの行の形（`at ... :12:34)`）になっていると伏せ漏れになる。このアプリの文言にこの形はないので許す
+  - `cause` があれば、同じ作り直しを3段まで行って付ける（Drizzle の `DrizzleQueryError` の原因＝SQLite の「NOT NULL constraint failed」などは調べる手がかりになる）。4段目からは付けない
+- 作り直すのは Error の形のもの（`logger` と同じく、`name` と `message` がどちらも文字列）。それ以外（文字列・数値・ただのオブジェクト・`null`）は、中身を写さず `name`（`logger` の処理の名前）を文言にした `Error` を作る
+  - 理由：`captureException` は、渡したエラーのほかの値や、Error でないオブジェクトの中身を送りうる。作り直せば、送られるのは上の値だけになる
+- 元のエラーが `stack` を持たないとき、および Error でない値から作ったとき（`fallbackName` の `Error`）は、`stack` を消す（`new Error()` が自動で持つ、送る処理の中を指すスタックを送らない。原因の場所と取り違えないため）
+- 作り直す途中で例外が起きたとき（`name`・`message`・`stack`・`cause` を読むと例外を投げる値・Proxy など）は、例外を投げず、`fallbackName` を文言にした `Error` を返す（中身を写さない）
+- Sentry の `extraErrorDataIntegration`（エラーのほかの値を集める）は足さない（React Native の既定の一覧にない。ドキュメントで確認）
+
+#### `logger` から送る決まり
+- `logger.error(name, fields)`：
+  - 端末のログに出すのは今までどおり（出力の形は変えない）
+  - `fields.err` が `undefined` でも `null` でもなければ、作り直したエラー（上記）を「処理済みのエラー」として送る
+  - `fields.err` がない・`undefined`・`null` のときは、`name` を文言にしたメッセージとして送る（例：`smartAlarm.processHandoff` の `opened: false`）
+  - どちらも、`name` をタグ（`log.name`）に、`err` 以外の要約（`logger` の `mask` を通したもの）を追加の情報に付ける
+- `logger.info` / `logger.warn`：Sentry へは送らず、パンくず（分類 `log`、`name` と `mask` を通した要約）として足すだけ。後で起きたエラーと一緒に送られる。パンくずのレベルは `info` → `info`、`warn` → `warning`（Sentry のレベル名）
+- 同じエラーを `logger.error` で記録して投げ直し、それが未処理の例外にもなったときは、SDK の重複除去（`dedupeIntegration`、既定で有効）に任せる（作り直したエラーとは別物になるので、2件になることがある。許す）
+- 送る先（下記の「送り先」）が例外を投げても、`logger` は例外を投げない（呼び出し元の元のエラーを別のエラーに置き換えないため。今の `format` と同じ）
+- 送り先へ渡す要約を作る途中で例外が起きたとき（`fields` の値を読むと例外を投げるなど）は、要約を `{ logFailed: true }` にして送る（`error` ならエラー・メッセージは送る。端末のログの `logFailed` と同じ考え方）
+- 送り先が登録されていない（DSN がない・テスト）ときは、送る処理は何もしない
+
+#### 送り先の登録（`logger` を Sentry から切り離す）
+- `logger.ts` は Sentry を import しない。代わりに「送り先」（`error`・`message`・`breadcrumb` の3つの関数を持つもの）を1つ登録できるようにする（`setLogReporter(reporter)`）。登録がなければ送らない
+- 起動の部品（`error-report-start.ts`）が、Sentry を起動できたときだけ `error-report.ts` の関数を送り先として登録する
+- 理由：サービス層は `logger` を import している。`logger` が Sentry（中で `react-native` を読む）を直接 import すると、サービス層が間接に `react-native` に依存する（architecture.md「サービス層・リポジトリ層は `react-native` を import しない」の趣旨に反する）。登録の形なら `logger` は今までどおり React・React Native に依存しない
+
+#### 起動
+- Sentry は、DSN（環境変数 `EXPO_PUBLIC_SENTRY_DSN`）があるときだけ起動する。ないときは `Sentry.init` を呼ばない（`enabled: false` でも負荷が残るとドキュメントにあるため）
+- 起動はアプリの最初の描画より前（`src/app/_layout.tsx` の読み込み時）に1回だけ行う。`startErrorReport` が2回呼ばれたときは、1回目に起動できた（`initErrorReport` が真を返した）なら2回目以降は何もしない（Sentry を起動し直さない）。1回目に起動しなかったときは、2回目も同じ決まりで起動を試みる（実際の呼び出しは1回だけ）
+- `release`・`dist` は SDK・設定プラグインの既定に任せる（EAS Build で自動で付く）
+
+### 3.3 Sentry の設定（`Sentry.init` に渡すもの）
+名前と既定値は Sentry のドキュメント（React Native の Options・Default Integrations・Filtering、2026-12-01 確認）による。
+
+| 設定 | 値 | 理由 |
+| --- | --- | --- |
+| `dsn` | `EXPO_PUBLIC_SENTRY_DSN` | 3.2「起動」 |
+| `environment` | `expo-go` / `development` / `production`（3.2） | 環境を区別する（人間の判断） |
+| `sendDefaultPii` | `false`（既定） | IP アドレス・ユーザーの情報を送らない |
+| `integrations` | 既定の一覧から名前が `Breadcrumbs` のものを外し、`Sentry.breadcrumbsIntegration({ console: false, xhr: false, fetch: false, sentry: false })` を足す（関数で既定の一覧を受け取って返す形） | console・通信のパンくずを送らない（React Native の `breadcrumbsIntegration` のキーは `console`・`fetch`・`xhr`・`sentry`） |
+| `enableAutoBreadcrumbTracking`・`enableNetworkBreadcrumbs`（iOS） | `false` | ネイティブ側の端末の出来事・通信のパンくずを送らない |
+| `enableNetworkEventBreadcrumbs`・`enableActivityLifecycleBreadcrumbs`・`enableAppLifecycleBreadcrumbs`・`enableSystemEventBreadcrumbs`・`enableAppComponentBreadcrumbs`（Android） | `false` | 同上。iOS・Android のこれらの設定は React Native の Options のページに載っている（JS の `init` に渡す設定として）。効いているかは 3.7 で確かめる |
+| `beforeBreadcrumb` | 分類が `log`（`logger` が足したもの）以外は捨て、`log` は `message`・`data` を伏せて返す（`filterBreadcrumb`） | 上の設定の取りこぼしを防ぐ二重の守り。ネイティブ側のパンくずに効くかはドキュメントに記載なし。伏せて返したものがネイティブ側へ写る |
+| `beforeSend` | 文言・追加の情報・パンくずの値を伏せる。分類 `log` 以外のパンくずを消す。`user`・`request` を消す（下記） | 送る前に端末の中で伏せる。ネイティブ側のタップ・画面の移動のパンくずを止める設定名がドキュメントにないため、ここで消す |
+| `enableAutoSessionTracking` | `false` | 3.2 の表（セッションを送らない） |
+| `attachScreenshot` / `attachViewHierarchy` | `false`（既定） | 画面に睡眠データが出ている |
+| `tracesSampleRate` / `profilesSampleRate` / `replaysSessionSampleRate` / `replaysOnErrorSampleRate` | 指定しない（無効） | 3.2 |
+| `enableLogs` | `false` を明示して渡す | 3.2 |
+
+`beforeSend` で行うこと（`scrubEvent`）：
+- 文言：`event.message`・`event.exception.values[].value`（エラーの文言。原因のエラーも `values` に並ぶ）を伏せる。文字列でない値は `[omitted]` にする
+- パンくず：`event.breadcrumbs` のうち分類が `log` でないものを消す。残したものは `message` を伏せ、`data` の値を下の「値の伏せ方」で伏せる
+- 追加の情報：`event.extra` の値を「値の伏せ方」で伏せる（SDK が Error でない値の中身を入れたもの（`__serialized__` など）は、オブジェクトなので `[omitted]` になる）
+- `event.user`・`event.request` を消す
+- 値の伏せ方：文字列は文言と同じ伏せ方、数値・真偽値・`null` はそのまま、それ以外（オブジェクト・配列など）は `[omitted]`
+- 伏せる途中で例外が起きた項目は `[omitted]` にする（伏せずに残さない）
+- `contexts.device.name`（端末名）を消す。ほかの `contexts`（端末・アプリの情報。SDK が作る）とタグ（`log.name` などの処理の名前）は伏せない
+
+ネイティブのクラッシュは `beforeSend` を通らない（ドキュメント）。そのため、ネイティブのクラッシュに付きうるものは、送る前ではなく作る時点で伏せる：`logger` のパンくずは足す時点で伏せ（`addLogBreadcrumb`・`beforeBreadcrumb`）、タグ・追加の情報はスコープに置かず1回の送信だけに付ける（3.4 の `reportError`・`reportMessage`）。ネイティブのクラッシュの文言はライブラリ・OS が作るもので、睡眠データが入る経路はない（JS の値を文言に入れて落とすコードはない）と判断する（自分で決めた）。ただしネイティブのクラッシュに付くパンくずは `beforeSend` で消せないため、上のネイティブ側の設定で止まっているかを実機で確かめる（3.7）。
+
+`Sentry.wrap(RootLayout)` は使わない。
+- `wrap` はタップの記録（`TouchEventBoundary`）を足し、押した部品のラベルを送るため
+- 未処理の例外は `wrap` なしでも、SDK の既定の `reactNativeErrorHandlersIntegration` が受ける
+- 描画中のエラーは、React Native の全体のエラーの受け口に届く（実機で確認：3.7）
+
+### 3.4 ファイル構成と責務
+
+#### 設定・依存
+- `package.json`：`npx expo install @sentry/react-native` で追加する。このとき `app.json` の `plugins` に `@sentry/react-native` が自動で足されることがある（ドキュメント）。足されたら、手順1で下の形（`@sentry/react-native/expo` と組織・プロジェクトの設定）に直す
+- `app.json`：`plugins` に `["@sentry/react-native/expo", { "url": "https://sentry.io/", "organization": "ffda9e6b919a", "project": "react-native" }]` を足す（slug は秘密値ではない）
+- `metro.config.js`：`getDefaultConfig` を `@sentry/react-native/metro` の `getSentryExpoConfig(__dirname)` に置き換える（スタックを元のコードの位置に戻す Debug ID を付けるため）。sql の読み込み・blockList は今のまま残す
+  - `getSentryExpoConfig` は自分の `resolver.resolveRequest` を設定する（Sentry のソースで確認。Sentry の中のスマホで使わない部品（画面の録画・意見の送信の Web 版など）を、バンドルに入れないよう空のモジュールに解決する）。画面確認モードの差し替えは、今は `context.resolveRequest` だけを呼んでいるので、Sentry の `resolveRequest` を消してしまう。差し替えは「前に設定されていた `resolveRequest` があればそれを、なければ `context.resolveRequest` を呼ぶ」形に直す
+- `.env.example`（新規・コミットする）：`EXPO_PUBLIC_SENTRY_DSN=` の行と、値は `.env.local` に書くことの説明
+- 人間がする設定（コードの外）：
+  - Sentry のプロジェクト作成（済み）
+  - 手元：`.env.local` に `EXPO_PUBLIC_SENTRY_DSN=...`（済み。`.gitignore` の `.env.*` で除外済み）
+  - EAS：`EXPO_PUBLIC_SENTRY_DSN`（公開の値なので `plaintext`）と `SENTRY_AUTH_TOKEN`（ソースマップの送信用、秘密値なので `sensitive`）を `eas env:create` で各環境に設定する
+
+#### 共通処理（`src/lib/`）
+エラー監視はどの機能にも属さない基盤なので `src/lib/` に置く。`@sentry/react-native` を import するのは `error-report.ts` だけにする（アラームのライブラリと同じく、差し替えられるようにする）。
+
+| ファイル | 責務 |
+| --- | --- |
+| `src/lib/error-report-scrub.ts`（新規） | 送る前に伏せる純粋関数：`scrubMessage(text)`（3.2 の決まり）、`toSendableError(err, fallbackName)`（3.2 の作り直し）、`scrubEvent(event)`（3.3）、`filterBreadcrumb(breadcrumb)`（分類 `log` だけ残し、`message`・`data` を伏せて返す。ほかは `null`）、`scrubValues(record)`（追加の情報・パンくずの `data` の値の伏せ方。3.3）。Sentry の型に依存せず、使う項目だけの型を自分で持つ |
+| `src/lib/error-report.ts`（新規） | Sentry の窓口：`initErrorReport({ dsn, environment })`（3.3 の設定で起動し、起動できたら真を返す。`dsn` が空なら起動せず偽）、`reportError(name, err, extra)`（`toSendableError` で作り直し、`captureException(err, { tags: { 'log.name': name }, extra })` で1回の送信だけにタグと伏せた追加の情報を付ける。スコープ（`setTag`・`setExtra`）は使わない。後の別のイベントやネイティブのクラッシュに残さないため）、`reportMessage(name, extra)`（`captureMessage(name, { level: 'error', tags, extra })`。`logger.error` なので失敗として扱われるよう `error` のレベルにする）、`addLogBreadcrumb(level, name, data)`（`filterBreadcrumb` で伏せてから `addBreadcrumb` に分類 `log`・`level`（`info`／`warning`）・`message: name`・`data`）。どれも例外を投げない |
+| `src/lib/error-report-start.ts`（新規） | 環境を決めて Sentry を起動し、`logger` に送り先を登録する：`errorReportEnvironmentOf({ isExpoGo, isDev })`（純粋関数、3.2）と `startErrorReport({ dsn, isExpoGo, isDev })`（環境を決めて `initErrorReport` を呼び、起動できたら `setLogReporter` で `error-report.ts` の関数を登録する）。読み込んだだけでは何もしない |
+| `src/lib/error-report-init.ts`（新規） | 起動の1行だけ：環境変数（`process.env.EXPO_PUBLIC_SENTRY_DSN`）・Expo Go か（`expo` の `isRunningInExpoGo()`）・`__DEV__` を読み、`startErrorReport` を1回呼ぶ（モジュールは1回しか評価されない） |
+| `src/lib/logger.ts`（変更） | `setLogReporter(reporter \| null)` を足す。`error` で送り先の `error`／`message`、`info`・`warn` で `breadcrumb` を呼ぶ。渡す要約は今の `mask` を通したもの。端末のログの出力は変えない。Sentry・React・React Native を import しない |
+
+- 依存の向き：`error-report-init.ts` → `error-report-start.ts` → `error-report.ts` → `error-report-scrub.ts`、`error-report-start.ts` → `logger.ts`。`logger.ts` は `error-report*` を import しない。`error-report.ts` は `logger` を import しない（Sentry の失敗のログを出すと、`logger` → Sentry → `logger` の繰り返しになりうるため）
+- 送る処理（`error-report.ts` の関数と、`logger` の中の送り先の呼び出し）の失敗は、記録も伝播もしない。logging.md の規則3の例外として、logging.md に明記する（3.6）
+- `error-report-init.ts` は `__DEV__` と `expo` を読むため受け口に近いが、どの機能にも属さない起動時の初期化なので `src/lib/` に置く（architecture.md の「どの機能にも属さない起動時の初期化は `src/lib/` の部品に置く」）
+- 環境変数を読む1行（`error-report-init.ts`）と、環境を決めて起動する処理（`error-report-start.ts`）をファイルで分けるのは、次の2つのため
+  - テストで環境変数を差し替えずに起動の決まりを確かめる（Expo の Babel 変換が `process.env.EXPO_PUBLIC_*` を変換時に値へ置き換えうるため、テストの中で `process.env` を変えても効かないことがある）
+  - Jest の準備で環境変数 `EXPO_PUBLIC_SENTRY_DSN` を消し、`.env.local` やシェルに DSN があってもなくても、どの端末でも Sentry が起動しない状態でテストを走らせる（下記「テスト」）。アプリのモジュール（`error-report-init.ts`）は差し替えない（testing.md「アプリ内のロジックは差し替えない」）
+
+#### 画面ルート（`src/app/`）
+- `src/app/_layout.tsx`：先頭に `import '@/lib/error-report-init';` を1行足す。処理は書かない（import だけ）
+  - Sentry は最初の描画より前に起動したいため、部品の描画（`useEffect`）では遅い。architecture.md に例外として明記する（3.6）
+
+#### テスト
+- `tests/setup/error-report-mocks.js`（新規）：`@sentry/react-native` を、呼ばれた引数を記録するだけの偽物に差し替える（外部へ送るライブラリなので境界。testing.md）。`jest.config.js` の `setupFiles` に足す
+  - 偽物が持つもの：`init`・`captureException`・`captureMessage`・`addBreadcrumb`・`breadcrumbsIntegration`（受け取った設定を持つ印を返す）
+  - 偽物は `beforeSend`・`beforeBreadcrumb` を呼ばない。テストでは `init` に渡された関数を取り出して呼ぶ
+  - 同じファイルで `process.env.EXPO_PUBLIC_SENTRY_DSN` を消す（環境変数は OS から来る値なので境界。`_layout.tsx` を描く既存のテストで、端末の環境によって Sentry が起動したりしなかったりしないようにする）
+  - Babel の変換が変換時に環境変数を値へ置き換えるなら、この消し方は効かない。手順1で「Jest で `error-report-init.ts` を読み込んでも `init` が呼ばれない」ことを、DSN を設定したシェルで `--no-cache` を付けて確かめる（変換のキャッシュが環境変数の変化を見ないことがあるため。効かないときは作業を止めて相談する）
+- 伏せる関数・作り直す関数は本物を通す（偽物にしない）
+- `error-report.ts` と `logger.ts` は「起動したか」「送り先」をモジュールに持つ。テストごとに、`jest.isolateModules` で読み直す（`error-report.ts`）か、`setLogReporter(null)` で戻す（`logger.ts`）。テストのためだけの関数は作らない
+
+### 3.5 ログ
+- 新しいログは出さない。`error-report.ts` は失敗してもログを出さない（3.4）
+- 起動したかどうかは Sentry の画面に届くかで確かめる（3.7）
+
+### 3.6 ドキュメントの更新
+- `docs/requirement.md` の非機能要件：
+  - 今：「データは端末内にのみ保存し、外部サーバーへ送信しない（睡眠データは健康情報のため）」
+  - 改め：「睡眠データは端末内にのみ保存し、外部サーバーへ送信しない（健康情報のため）。不具合の調査のため、エラーが起きたときだけ、エラー情報（エラーの種類・発生場所・睡眠データを伏せた文言、エラーの前の処理の記録（処理の名前と件数などの要約）、端末とアプリの情報（機種・OS・言語・タイムゾーン・アプリの版など。端末名は除く）、エラーと処理の記録の時刻）をエラー監視サービス（Sentry）へ送る」
+- `CLAUDE.md`：
+  - 技術スタックに「エラー監視：Sentry（`@sentry/react-native`）。呼ぶのは `src/lib/error-report.ts` だけ」を足す
+  - 「外部サービス連携（要対応）」の Sentry の項目のうち「SDK の組み込み」を済みにする。MCP サーバーの接続は人間の作業として残し、接続が済んだら項目ごと消す
+- `.claude/rules/logging.md`：
+  - 「`logger.error` はエラー監視（Sentry）へも送り、`info`・`warn` はパンくずとして足す。睡眠データを渡さない決まりは、Sentry へ送る値にもそのまま効く」を足す
+  - 規則3の例外：「エラー監視へ送る処理（`src/lib/error-report.ts` と、`logger` の中の送り先の呼び出し）の失敗は、記録も伝播もしない。送る処理がアプリの動作に関係せず、ログを出すと送信が繰り返しうるため」を足す
+- `.claude/rules/testing.md`：「骨抜き禁止」の境界に「外部へ送るライブラリ（例：エラー監視の `@sentry/react-native`）。Jest では呼ばれた引数を記録するだけの偽物に差し替えてよい。送る前に伏せる処理は本物を通し、届くことは実機で確かめる」を足す（02 で victory-native を足したのと同じ扱い）
+- `.claude/rules/architecture.md`：「`_layout.tsx` は描画するだけ」の例外として、「最初の描画より前に動かす必要がある起動の部品（例：エラー監視の起動 `@/lib/error-report-init`）は、副作用のための import 1行で読み込んでよい。処理は `src/lib/` の部品に書き、`_layout.tsx` には import だけを書く」を足す
+- これらはアプリの機能に関わる要件・ルールの変更なので、この設計書と同じブランチでコミットする（chore に分けない）
+- コードを書く前（実装順の手順0）に直す。コードが今の要件・ルールに反した状態を作らないため
+
+### 3.7 実機で確かめること（ドキュメントにない・Jest で確かめられない）
+この節そのものを確認の一覧とする。Expo Go で確かめる手順（わざとエラーを起こす方法など）だけ `tools/expo-go-preview/README.md` に書く。確かめた結果と残った課題は、この設計書の「レビュー記録」に TODO として1行ずつ残す。
+- Expo Go（画面確認モード）で Sentry が起動し、JS のエラーが `expo-go` で届くか（ドキュメントに記載なし）
+- 開発ビルド・リリースビルドで、未処理の例外・`logger.error`・ネイティブのクラッシュが届き、スタックが元のコードの位置で読めるか（ソースマップ）
+- 届いたイベントに、睡眠の時刻・一覧のラベル・URL の起床日・端末名が入っていないか（パンくず・文言・追加の情報・端末の情報を Sentry の画面で目で見る）。特にネイティブのクラッシュ（`beforeSend` を通らない）に付くもの：ネイティブ側のパンくず、JS で足した `logger` のパンくず（伏せてあるか）、端末名、タグ・追加の情報が残っていないか。届いていたら 3.1 の判断に従う
+- セッションが送られていないか（Sentry の Releases の画面にセッションの数が出ないか）
+- 描画中のエラー（`wrap` なし）が届くか
+- `SENTRY_AUTH_TOKEN` がない EAS Build が失敗しないか（失敗するなら `SENTRY_DISABLE_AUTO_UPLOAD=true` を足すか決める）
+- 画面確認モード（`npm run preview:go`）で、偽物への差し替えが今までどおり効くか
+
+## 4. テスト影響範囲
+- `tests/unit/lib/logger.test.ts`（既存）：端末のログの出力は変えないので、そのまま通ること。送り先のテストは同じファイルに足す
+- すべての既存テスト：`jest.config.js` の `setupFiles` に Sentry の偽物と DSN の環境変数を消す準備を足す。`_layout.tsx` を描くテスト（`tests/integration/app/`）でも Sentry は起動せず、送り先も登録されないので、結果は変わらない（`.env.local` の有無に関わらない）
+- E2E（`tests/e2e/`）：フローは変わらない。EAS の development 環境に DSN を入れると、E2E の実行中に起きたエラーも `development` として届く。区別はしない（スコープ外）
+- `metro.config.js` の変更：Jest は使わない。`npx expo export` で確かめる（7）
+- 画面確認モード（`npm run preview:go`）：metro の設定を変えるので、差し替えが今までどおり効くことを `EXPO_GO_PREVIEW=1 npx expo export` で確かめる（7）
+
+## 5. 新規テストケース
+- 認可のテストはない（アカウントがなく、端末の中に本人のデータしかないため）
+
+### 単体（`tests/unit/`）
+- U1〜U4 は `tests/unit/lib/error-report-scrub.test.ts`
+- U1 `scrubMessage`
+  - U1-1 `params:` から後ろを `params: [omitted]` にする（Drizzle の「Failed query」の文言そのもの）
+  - U1-2 ISO の日時・日付を `[date]` にする（文中・複数・行頭・行末）
+  - U1-3 `/` 区切りの日付（`2026/11/25`・`2026/1/5`・`11/25`・`1/5`）と、時刻（`7:05`・`23:10`・`23:10:05`・`24:00`）を `[date]` にする。`123/456` のような3桁以上の `/` 区切りは伏せない（境界）
+  - U1-4 10桁以上の数字を `[number]` にし、9桁以下は残す（境界：9桁・10桁）
+  - U1-5 何も当たらない文言はそのまま（「Unknown Health Connect SDK status: 3」）
+  - U1-6 空文字・文字列でない値はそのまま返す
+- U2 `toSendableError`
+  - U2-1 Error の形のもの → `name`・`message`・`stack` だけを持つ新しい `Error`。元のエラーのほかの値（`params`・`query`・`at`）は持たない
+  - U2-2 `instanceof Error` でないが `name`・`message` を持つオブジェクト（中に睡眠の時刻を持たせる）→ U2-1 と同じく写した値だけ。ほかの値は持たない
+  - U2-3 `cause` を3段まで作り直して付け、4段目は付けない（境界：3段・4段）。`cause` が Error の形でなければ付けない
+  - U2-4 文字列・数値・ただのオブジェクト（睡眠データ）・`null` → `fallbackName` を文言にした `Error`。中身を持たない
+  - U2-5 `stack` の1行目（`Error: Failed query: ... params: 1764107400000`）と文言の続きの行は伏せ、スタックの行（`    at fn (index.bundle:12:34)`・`    at index.bundle:12:34`）はそのまま
+  - U2-6 `name`・`message`・`stack`・`cause` のどれかを読むと例外を投げる値（getter・Proxy）→ 例外を投げず、`fallbackName` を文言にした `Error` を返す
+  - U2-7 元のエラーが `stack` を持たない・Error でない値から作った → 返す `Error` は `stack` を持たない
+- U3 `scrubEvent`
+  - U3-1 `message`・すべての `exception.values[].value`・残したパンくずの `message` を伏せる。文字列でない `value` は `[omitted]`
+  - U3-2 分類が `log` でないパンくず（`console`・`touch`・`navigation`・分類なし）を消す
+  - U3-3 残したパンくずの `data` と `extra` の値：文字列は伏せ（ISO の日時を持つ文字列）、数値・真偽値・`null` は残し、オブジェクト・配列は `[omitted]`
+  - U3-4 `extra.__serialized__` に睡眠データのオブジェクト（未処理の Promise の失敗で SDK が入れる形）を持つイベント → 中身が残らない
+  - U3-5 `user`・`request`・`contexts.device.name` を消し、ほかの `contexts`（`device.model`・`os`）・タグは残す
+  - U3-6 ない項目（`exception` なし・`breadcrumbs` なし・`extra` なし・`contexts` なし・`contexts.device` なし）でも例外を投げない
+  - U3-7 伏せる途中で例外が起きた項目は `[omitted]` にする（`exception.values` の要素に、`value` を読むと例外を投げる getter を `Object.defineProperty` で付けて起こす）。ほかの項目は伏せた形で返る
+- U4 `filterBreadcrumb`・`scrubValues`
+  - U4-1 分類 `log` は残し、`console`・`touch`・`navigation`・`xhr`・分類なしは `null`
+  - U4-2 残した `log` のパンくずの `message` と `data` の文字列（ISO の日時）は伏せ、数値・真偽値・`null` は残し、オブジェクトは `[omitted]`
+  - U4-3 `data` の値を読むと例外を投げる → その値は `[omitted]`、例外を投げない
+- U5 `errorReportEnvironmentOf`（`tests/unit/lib/error-report-start.test.ts`）：Expo Go → `expo-go`（`isDev` に関わらず）、Expo Go でなく開発 → `development`、それ以外 → `production`
+- U6 `logger` の送り先（`tests/unit/lib/logger.test.ts` に足す。送り先はテストで作る記録用の関数）
+  - U6-1 `error` に `err`（Error）→ 送り先の `error` に `name`・その `err`・`err` 以外の `mask` を通した要約が渡る
+  - U6-2 `error` に Error の形でない `err`（文字列・睡眠データのオブジェクト）→ 送り先の `error` に渡る（作り直しは `error-report.ts` 側。U7-3）
+  - U6-3 `error` に `err` なし・`err: undefined`・`err: null` → 送り先の `message` に `name` と要約が渡る
+  - U6-4 `info`・`warn` → 送り先の `breadcrumb` に `level`（`info`・`warn`）・`name`・要約が渡る。睡眠データのオブジェクトは `[omitted]`。`error`・`message` は呼ばれない
+  - U6-5 送り先が例外を投げても、`logger` は例外を投げず、端末のログは出る
+  - U6-6 送り先がない（`setLogReporter(null)`）ときは何も呼ばず、端末のログの出力（JSON）は今までと同じ
+  - U6-7 要約を作る途中で例外が起きる（`fields` に、読むと例外を投げる getter を持つ値）→ `logger` は例外を投げず、送り先の `error` に `name`・`err`・要約 `{ logFailed: true }` が渡る
+- U7 `error-report.ts`（`tests/unit/lib/error-report.test.ts`。Sentry は偽物。テストごとに `jest.isolateModules` で読み直す）
+  - U7-1 `dsn` が空・未設定なら `init` を呼ばず偽を返し、`reportError`・`reportMessage`・`addLogBreadcrumb` は何もしない
+  - U7-2 `dsn` があれば 3.3 の設定で `init` を呼び真を返す（`sendDefaultPii: false`、`environment`、`enableAutoSessionTracking: false`、`enableLogs: false`、ネイティブのパンくずの設定、tracing・replay のサンプル率を渡さない）。`integrations` の関数に既定の一覧を渡すと、`Breadcrumbs` が外れ、3.3 の設定の `breadcrumbsIntegration` が入る
+  - U7-3 `reportError` は `captureException` に作り直したエラーを渡す（`params` を持つ Drizzle の形のエラーを渡し、届いたものに `params` がない）。2つ目の引数にタグ `log.name` と伏せた追加の情報が付く。偽物の `setTag`・`setExtra` は呼ばれない
+  - U7-4 `init` に渡した `beforeSend`・`beforeBreadcrumb` が、`scrubEvent`・`filterBreadcrumb` と同じ結果を返す
+  - U7-5 `init` が例外を投げても、`initErrorReport` は例外を投げず偽を返し、以後の送る関数は何もしない
+  - U7-6 起動後に `captureException` などが例外を投げても、送る関数は例外を投げない。`reportError` に、作り直す途中で例外が起きる値（U2-6）を渡しても例外を投げず、`fallbackName` の `Error` を送る
+  - U7-7 `reportMessage` は `captureMessage` に文言 `name`・`level: 'error'`・タグ `log.name`・伏せた追加の情報を渡す。`setTag`・`setExtra` は呼ばれない
+  - U7-8 `addLogBreadcrumb` は `addBreadcrumb` に分類 `log`・`level`（`info` → `info`、`warn` → `warning`）・`message: name`・伏せた `data`（ISO の日時の文字列が `[date]`）を渡す。渡したパンくずを `init` に渡された `beforeBreadcrumb` に通すと残る（分類の付け忘れで `logger` のパンくずがすべて捨てられるのを防ぐ）
+
+- U8 起動と送り先の登録（`tests/unit/lib/error-report-start.test.ts`。Sentry は偽物、`jest.isolateModules` で読み直す。DB も受け口層も通らないモジュールのつなぎなので単体に置く）
+  - U8-1 `startErrorReport({ dsn: 'https://...', isExpoGo: false, isDev: true })` → `environment: 'development'` で `init` が1回呼ばれる。そのあと `logger.error` で偽の `captureException` が呼ばれ、`logger.info` で分類 `log` のパンくずが足され、それを `init` に渡された `beforeBreadcrumb` に通すと残る
+  - U8-2 `dsn` が空 → `init` を呼ばず、`logger.error` で偽の `captureException` も呼ばれない（端末のログは出る）
+  - U8-3 `isExpoGo: true` → `environment: 'expo-go'`
+  - U8-4 起動できたあと2回目を呼ぶと、`init` は1回だけ。1回目が `dsn` 空で起動しなかったあと、2回目に `dsn` ありで呼ぶと起動する
+  - U8-5 `init` が例外を投げる → `startErrorReport` は例外を投げず、送り先は登録されない（そのあと `logger.error` で `captureException` が呼ばれない。端末のログは出る）
+- U9 Jest の準備（`tests/unit/lib/error-report-init.test.ts`）：`error-report-init.ts` を `jest.isolateModules` で読み込んでも `init` が呼ばれない（DSN の環境変数を消す準備が効いていること。手順1の確認をテストに残す）。DSN のない環境（CI など）では必ず通り何も守らないので、テストの説明にそう書く。DSN を設定したシェルで `--no-cache` を付けて走らせたときにだけ意味を持つ
+
+### 中間（`tests/integration/`）
+- I1 DB の失敗が伏せて送られる（`tests/integration/lib/error-report.test.ts`。対象は `error-report.ts` を本物の DB の失敗で通すこと）
+  - 前提：テスト用 SQLite に本物のマイグレーションを当てる（既存の中間テストと同じ作り）。`startErrorReport` で DSN を設定して起動する
+  - 操作：`sleep_sessions` に CHECK 制約（`end_at > start_at`）に違反する行（睡眠の時刻のエポックミリ秒を持つ）を Drizzle で書き込み、本物の `DrizzleQueryError` を起こす。それを `logger.error('sleepRecord.sync', { requestId, err })` に渡す
+  - 期待：偽の `captureException` に渡ったエラーに `params`・`query` がない。そのエラーと、その `cause` の文言を `exception.values` に並べたイベント（SDK が原因のエラーを並べる形。`[{ value: cause の文言 }, { value: 作り直したエラーの文言 }]`）を作り、`init` に渡された `beforeSend` に通すと、文言に `params:` の後ろ・エポックミリ秒・日時が残らず、`cause` の文言（`CHECK constraint failed`）は残る
+
+### E2E
+- なし。Sentry へ届くことは Jest でも Maestro でも確かめられないため、3.7 で人間が Sentry の画面で確かめる
+
+### テストの対象外
+- Sentry のサーバーへ実際に届くこと・ソースマップ・ネイティブのクラッシュ・ネイティブ側のパンくず（3.7）
+- `_layout.tsx` の import の1行と、`error-report-init.ts` が DSN を設定したときに起動すること（Jest では DSN を消しているため。起動の決まりは U8 で `startErrorReport` を直接呼んで確かめ、実機で届くかは 3.7）
+
+## 6. 実装順
+0. ドキュメントの更新（3.6）：requirement.md・CLAUDE.md・logging.md・architecture.md。設計書の plan 合格のコミットに含める
+1. 設定：`@sentry/react-native` を入れる、`tests/setup/error-report-mocks.js`（Sentry の偽物と DSN の環境変数を消す準備）、`jest.config.js`、`.env.example`。既存テストがすべて通ること
+2. 伏せる関数・作り直す関数（U1〜U4）：Red → Green
+3. `logger` の送り先（U6）：Red → Green
+4. Sentry の窓口（U7）：Red → Green
+5. 起動と送り先の登録（U5・U8）：`error-report-start.ts` がない状態で Red → Green。そのあと U9 を書き（`error-report-init.ts` がない状態で Red）、`error-report-init.ts` と `_layout.tsx` の import を足して Green。既存テストがすべて通ること
+6. DB の失敗の流れ（I1）：手順2〜5で部品ができているため、書いた時点で通る見込み。Red を確かめるため、先に I1 を書いて `toSendableError` の作り直しを一時的に外したときに落ちることを確かめてから戻す（testing.md「先に RED を確認する」）
+7. `app.json`・`metro.config.js`（7 の `npx expo export` で確かめる）
+8. 3.7 の確認手順を `tools/expo-go-preview/README.md` に
+9. 人間が Expo Go（画面確認モード）で、わざとエラーを起こして Sentry に届くか・中身に睡眠データがないかを確かめる（確かめるための一時的なボタンなどはコミットしない）
+
+## 7. コミット前テスト実行
+- `npm test`
+- `npm run lint`
+- `npx tsc --noEmit`
+- `npx expo export --platform android`・`--platform ios`（metro の設定の変更を確かめる）
+- `EXPO_GO_PREVIEW=1 npx expo export --platform ios`（画面確認モードの差し替えが残っていること）
+- `npx drizzle-kit generate` で差分が出ないこと（テーブルは変えない）
+
+## 8. スコープ外
+- 性能計測（tracing・profiling）・画面の録画・Sentry のログ機能・ユーザーの意見（feedback）・セッション（release health）
+- アプリの中で送るのをやめる設定（同意の画面）。利用者が開発者本人だけのため
+- Apple のプライバシーマニフェスト・ストアのプライバシーの申告（ストア公開をしないため）
+- Expo の更新（EAS Update）のソースマップ送信（EAS Update を使っていないため）
+- Sentry MCP サーバーの接続（人間の作業。接続後に CLAUDE.md の項目を消す）
+- テーブルの変更（なし）
+- 送る量の上限・間引き（Sentry の無料枠を超えそうになったら考える。同じエラーは Sentry 側で1つの課題にまとまる）
+- E2E の実行中に起きたエラーを、手で使ったときのエラーと区別すること
+
+## テストリスト
+<!-- tdd スキル手順1で記入する。1項目に「種別（単体/中間/E2E）・前提・操作・期待結果・対応する新規テストケース」 -->
+
+## レビュー記録
+<!-- ai-review スキルが合格時に1行ずつ追記する（例：- 2026-11-18 plan 合格（1ラウンド）） -->
+- 2026-12-01 plan 合格（4ラウンド、人間の判断。P0/P1：1/5 → 0/3 → 1/4 → 0/3、各ラウンドの P1・P2 は修正済み。手順0の要件・ルールの更新を同じコミットに含める）
+
+## 修正履歴
+<!-- 既存機能の修正時に1行ずつ追記する（例：- 2026-12-01 ログイン失敗時のロック回数を5回に変更） -->
