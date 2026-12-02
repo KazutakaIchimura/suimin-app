@@ -99,13 +99,13 @@
 #### 睡眠記録（`src/features/sleep-record/`）
 | パス | 層 | 責務 |
 | --- | --- | --- |
-| `src/features/sleep-record/sleep-record.types.ts` | 型 | 次を足す：期間の型（`PeriodKind`・`Period`・`PeriodBounds`）、グラフの値の型（`ChartBand`・`ChartDayValue`・`ChartDay`・`ChartAverage`）、縦軸の定数（始まりの 18時 `CHART_AXIS_START_HOUR`、長さ 1440分 `CHART_AXIS_MINUTES`、棒の上限 720分 `CHART_BAR_MAX_MINUTES`。集計・整形・描画の部品が同じ値を使う） |
+| `src/features/sleep-record/sleep-record.types.ts` | 型 | 次を足す：期間の型（`PeriodKind`・`Period`・`PeriodBounds`）、グラフの値の型（`ChartBand`・`ChartDayValue`・`ChartDay`・`ChartAverage`）、縦軸の定数（始まりの 18時 `CHART_AXIS_START_HOUR`、長さ 1440分 `CHART_AXIS_MINUTES`、棒の上限 720分 `CHART_BAR_MAX_MINUTES`。集計・整形・描画の部品が同じ値を使う。描画の部品は描く直前に時間の単位に変える（04 の 3.10.11）） |
 | `src/features/sleep-record/sleep-record-period.service.ts` | サービス（純粋） | 期間の計算：ある日を含む週・月、前後の期間、切り替えられる範囲（今日以前の最も古い帰属日〜今日）、週・月の切り替え、範囲の端への寄せ、端末のタイムゾーンでの今日の日付（現在時刻を引数で受け、`YYYY-MM-DD` にする `localDate`） |
 | `src/features/sleep-record/sleep-record-chart.service.ts` | サービス（純粋） | 日ごとの要約から、期間の日ごとの値（睡眠時間・棒の高さ（12時間で切る）・就寝〜起床の軸の分・切ったあとの帯（描かない日は `null`））と平均を作る。期間の日を並べるのは最大31日まで（期間の値が壊れていても止まるように。最後の日に届かなければ31日を並べて止め、最後の日が最初の日より前なら最初の日の1日だけ並べる。期間はサービスの関数で作るので、ふだんは起きない） |
 | `src/features/sleep-record/sleep-record-format.service.ts` | サービス（純粋） | 次を足す：期間の見出し（週・月）、軸の分を時刻（「23:30」）に直す整形、グラフの日付の文字（週「25（水）」・月「25」）、日ごとのボタンの読み上げの説明 |
 | `src/features/sleep-record/use-sleep-record-chart.ts` | 受け口 | 表示中の期間（週か月か・期間の最初の日）を状態に持ち、DB の日ごとの要約（読み取りの窓口）から、期間の見出し・平均・日ごとの値・読み上げの説明・前後へ移れるかを、整形済みの画面用の状態にする。前後の移動・切り替え・下に引く・読み取りの再試行・日のタップ（詳細へ移る）を受ける。版番号が変わったら読み直す。`requestId` を作って窓口に渡す。アプリが前面に戻ったら（`background` → `active`）描き直す（`AppState` を見るのは受け口層）。「今日」を描画のたびに取るため、`'use no memo'` で React Compiler の最適化から外す（Compiler は描画を純粋とみなし、`now()` を描画の結果ごとキャッシュするため） |
 | `src/features/sleep-record/sleep-record-chart-screen.tsx` | 受け口 | グラフの画面。期間の見出し・週と月の切り替え・前後のボタン・平均・2つのグラフ（描画の部品）・日ごとの重ねたボタン・読み取りエラー・下に引いて更新。フックの状態を表示し、操作をフックに渡すだけ |
-| `src/features/sleep-record/sleep-record-chart-canvas.tsx` | 受け口 | `victory-native` と Skia でグラフを描くだけの部品。整形済みの値（日ごとの棒の高さ・帯の上端と下端）を props で受け取り、業務の計算はしない（描画の座標の変換だけを行う）。睡眠時間は `CartesianChart` と `Bar`、帯は `CartesianChart` の描画の関数に渡る座標の変換で Skia の `Rect` を描く |
+| `src/features/sleep-record/sleep-record-chart-canvas.tsx` | 受け口 | `victory-native` と Skia でグラフを描くだけの部品。整形済みの値（日ごとの棒の高さ・帯の上端と下端）を props で受け取り、業務の計算はしない（描画の座標の変換だけを行う）。（04 の 3.10.11 で）横線の色 `gridColor` を受け取り、`sleep-record-chart-scale.ts` の `chartScaleOf` で値を時間の単位に変えてから描く。睡眠時間は `CartesianChart` と `Bar`、帯は `CartesianChart` の描画の関数に渡る座標の変換で Skia の `Rect` を描く |
 | `src/features/sleep-record/sleep-record-list-screen.tsx` | 受け口 | 一覧の上（案内より上）に「週・月の推移」ボタンを足す。押すとフックの `openChart` を呼ぶ |
 | `src/features/sleep-record/use-sleep-record-list.ts` | 受け口 | `openChart`（`/chart` へ移る）を足す（グラフの画面の日のタップと同じく、画面の移動はフックから呼ぶ。architecture.md「画面の移動はフックから」）。01 の行のタップの移動も `openDay` に移す（動きは変えない。PR #2 のレビューで人間が判断） |
 
@@ -326,3 +326,4 @@
 ## 修正履歴
 <!-- 既存機能の修正時に1行ずつ追記する（例：- 2026-12-01 ログイン失敗時のロック回数を5回に変更） -->
 - 2026-11-30 04（見た目と画面の移動）のため、グラフの画面を下のタブの「推移」に移し（一覧の入口は消す）、棒・帯の色を配色から渡し、タブに戻ったときに描き直すようにした（集計・文言は変えない。詳細は `docs/features/04_visual-design.md`）
+- 2026-12-02 04 の修正（3.10.11）のため、グラフの横線を目盛りの文字の位置（4時間ごと・6時間ごと）に合わせ、配色の `chartGrid` で描くようにした。あわせて、`victory-native` が縦の範囲を切りのよい値に広げて棒・帯が約1割縮んでいたのを、描画の部品の中で時間の単位にして直し、下のグラフの目盛りの文字のずれ（グラフの間のすき間なし）も直した（集計・部品に渡す値は分のまま。詳細は `docs/features/04_visual-design.md`）

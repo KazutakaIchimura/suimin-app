@@ -9,6 +9,7 @@
 - 画面上部の見出し（ヘッダー）を日本語にする（今はルート名の `index`・`chart`・`alarm`・`sleep/[date]` がそのまま出ている）
 - 時刻・睡眠時間などの数字を大きく出し、ボタン・カードを押せる見た目にする。睡眠ステージの内訳に色の横棒を足す
 - 業務ロジック（同期・集計・候補の計算・アラームの設定）は変えない。変えるのは、画面の部品・ルートの置き場所・画面用のフック（返す値の形、タブに戻ったときの読み直し）と、03 の整形サービスに足す分けた文言の関数だけ
+- （2026-12-02 の修正、3.10.11）推移のグラフの横線を目盛りの文字の位置に合わせて配色の色で描き、`victory-native` が縦の範囲を広げて棒・帯が約1割縮んでいたのを直す（集計は変えない）
   - （3.10 では）このほかに、配色の設定の機能（新しいテーブル `app_settings` と repository・service・store）を足し、01 の整形サービスに内訳の文字の関数 `formatBreakdown` を移す（3.10.5・3.10.6）。同期・集計・候補の計算・アラームの設定は変えない
 
 ## 2. 背景
@@ -304,12 +305,13 @@
 | `stageRem` | `#B07CE8` → `#138A7E` | `#C79BFF` → `#3FC9B6` | A |
 | `stageAwake` | `#F0A35E` → `#C76A12` | `#FFB877`（そのまま） | A |
 | `stageUnspecified` | `#A3A8BF` → `#868BA3` | `#7A809E` → `#8C92B0` | A |
+| `chartGrid`（新規） | `#BEC4DA` | `#414C84` | 3.10.11 |
 
 - 文字の見やすさ（3.2 の組み合わせ、U12-2）：新しい値で計算して、ライトの最小 4.81（`primary` と `surfaceMuted`）、ダークの最小 6.21（`danger` と `surface`）。4.5 以上を保つ
 - 色の部品の見やすさ（新規、U12-4）：ステージの5色・`chartBar`・`chartBand` は、ライト・ダークとも `surface` とのコントラスト比 3 以上にする（WCAG 1.4.11 の目安）。新しい値の最小はライト 3.36（`stageLight`）、ダーク 3.88（`stageDeep`）。今の値ではライトの「覚醒」2.08・「不明」2.36 が届いていない
 - ライトの差し色は、白い面で文字に使えるよう暗めの琥珀色（茶に近い）になる。ダークの差し色 `#FFB84D` と「覚醒」`#FFB877` はほぼ同じ色になる（3.10.1 のとおり受け入れる。選んだタブの色（差し色）は、詳細・昨夜のカードの横棒の「覚醒」と同時に画面に見えるが、タブバーは横棒から離れていて、隣り合って並ぶことはない。グラフの棒は推移の画面だけで、横棒とは同じ画面に出ない）
 - ステージの横棒の区間の間に `space.xxs`（2）のすき間を入れ、横棒の下地（今の `surfaceMuted`）をなくす。すき間にはカードの色（`surface`）が見え、明るさの近い隣り合う区間も分かれる。区間の長さは今のまま分の比（すき間の分だけ全体が短くなる）
-- 色の役割の名前と数は変えない（16のまま）
+- 色の役割の名前は変えない。数は `chartGrid` を1つ足して17にする（3.10.11。手順19の実機確認で見つけたため、2026-12-02 に人間が決定）
 
 #### 3.10.5 一覧の「昨夜」のカード（案E）
 - 置き場所：一覧の画面（`src/features/sleep-record/sleep-record-list-screen.tsx`）の、外から渡す部品（`header`＝アラームの入口）より上。`header` と同じく一覧（`FlatList`）の外に置く。部品は `src/features/sleep-record/sleep-record-last-night-card.tsx`（新規。表示と操作の受け付けだけ）
@@ -378,6 +380,9 @@
 - （plan レビューで確認、人間が了承）主睡眠はその帰属日でいちばん長い睡眠（01 の決まり）なので、前夜の分がまだ届かず今日の昼寝だけが同期されていると、昼寝が「昨夜」として出る。寝起きに開く前提では今日の昼寝が先に届くことはまれで、カードに就寝〜起床の時刻も出るので気づける。判定は足さない
 - 設定の画面の文言・並び、設定の機能フォルダ名 `app-settings`、テーブル名 `app_settings`、保存の失敗のときは選択を変えないこと
 - （plan レビューで確認、人間が了承）今選んでいる項目をもう一度押したときも保存し直す。ESLint で余白の数字を止めず、人の目のレビューで守る。要件の配色の選択は、非機能要件ではなく機能の節「3. 画面の設定」に置く
+- 横線の位置の定数の名前（`CHART_BAR_GRID_HOURS`・`CHART_AXIS_GRID_HOURS`）と、時間の単位への変換を描画の部品の中に置くこと（受け取る値・集計は分のまま）
+- （plan レビューで確認、人間が決定）変換を純粋関数 `chartScaleOf` にして、受け口層の別ファイル `sleep-record-chart-scale.ts` に置くこと（描画の部品のファイルに置く案と比べ、1ファイル1責務のため。サービス層に置くと描画の部品からサービスを直接呼ぶことになるため置かない）。`nice()` で広がらないことは d3-scale を Jest に読み込めないため単体テストにせず、実機で見ること。U18（横線の位置の定数が等しい間隔）は、定数を変えたときの見張りとして残すこと（人間が決定）
+- `chartGrid` の値（ライト `#BEC4DA`、ダーク `#414C84`）：`surface` とのコントラスト比がライト 1.74・ダーク 1.92。直す前にライトで見えていた線（`victory-native` の既定、黒の不透明度25%。白との比 1.84）と同じくらいの濃さにした。線は文字でも意味を持つ色の部品でもない目安の線なので、U12-2（4.5）・U12-4（3）の対象にしない。線の太さは `victory-native` の既定（`StyleSheet.hairlineWidth`）のまま
 - （plan レビューで確認、人間が決定）配色の設定は新しい機能フォルダとテーブルを作るが、新しい設計書（06）に分けず、04 の修正（案D）として入れる。案A〜E を1つの決定として決め、順番も 3.10 でまとめて決めたため
 
 #### 3.10.10 実機で確かめること（3.9 に足す）
@@ -388,6 +393,32 @@
 - 平均のカードの内側の余白を 16 にしたあと、狭い画面で値（`number`）が折り返さないこと
 - 色の丸・横棒の角丸を 8 にしても、円・今の形のままであること
 - 目盛りの列の間を 24 にしたあと、目盛りと日付の文字の位置がグラフとずれないこと
+- 推移のグラフの横線が、ライト・ダークの両方で見え（まぶしくなく）、上のグラフは 0・4・8・12時間、下のグラフは 18:00・0:00・6:00・12:00・18:00 の文字の中央の高さにあること（週・月の両方。上端・下端の線は、文字の列を `space-between` で並べているため、文字の高さの半分（約6）までずれてよい）。12時間ちょうどの棒の上端が「12時間」の横線に届くこと（直す前は約1割低かった）。上端・下端の横線が、中の線と同じくらいの濃さで見えること。2つのグラフの間のすき間（24）を押しても日ごとのボタンが反応し、日付の文字の位置が下のグラフの下に揃ったままであること（3.10.11）
+
+#### 3.10.11 推移のグラフの横線と縦の範囲（2026-12-02、手順19の実機確認で見つけた）
+- 見つけたこと（`victory-native` 42.0.1・d3-scale 4.0.3 のソースと計算で確かめた）
+  - 推移のグラフ（週・月）の横線は、こちらで描いたものではなく、`CartesianChart` が既定で描く縦軸の目盛りの線だった。`yAxis` を渡さなくても縦軸が1本作られ、線の色は既定の黒の不透明度25%（`hsla(0, 0%, 0%, 0.25)`）で、ダークの `surface` の上ではほとんど見えない。フォントを渡していないので数字は出ない
+  - `CartesianChart` は縦の範囲を必ず切りのよい値まで広げる（`transformInputData.ts` が `makeScale` を `isNice: true` で呼び、`makeScale.ts` で `scale.nice()`。`domain.y` を渡しても止まらない）。上のグラフは 0〜720分 → 0〜800分、下のグラフは 0〜1440分 → 0〜1600分 になり、**棒・帯が本来より約1割低く縮んで描かれていた**（02 から。12時間の棒は「12時間」の文字の高さに届かない）。横線はその広げた範囲の既定の目盛り（上は 0・200・400・600・800分、下は 0・500・1000・1500分）で、画面の左の目盛りの文字（`BAR_TICKS`・`BAND_TICKS`）と合っていない
+  - 目盛りの文字の2つの列の間は `space.xl`（24）だが、描画の部品の2つのグラフの間にはすき間がなく、下のグラフの文字はグラフより24下にずれていた（02 から。02 では 20）
+- 直し方（2026-12-02 に人間が比較を見て決定。横線：目盛りに合わせ、専用の色（ほかの案は「`border` の色を使う」「横線を消す」）。縦の範囲：部品の中で時間の単位にする（ほかの案は「集計から時間の単位にする」「今回は横線だけ」）。文字のずれ：グラフの間に24のすき間（ほかの案は「文字の列の間をなくす」「今回は直さない」））
+  - 配色に役割 `chartGrid` を足す（3.10.4 の表）
+  - `src/features/sleep-record/sleep-record.types.ts` に横線の位置の定数を足す（時間の単位）：棒のグラフ `CHART_BAR_GRID_HOURS`（`[0, 4, 8, 12]`。目盛りの文字 0・4・8・12時間の位置）、帯のグラフ `CHART_AXIS_GRID_HOURS`（`[0, 6, 12, 18, 24]`。18:00・0:00・6:00・12:00・18:00 の位置。帯のグラフは上下を反転して描くが、この並びは反転しても同じ位置になる）
+  - `src/features/sleep-record/sleep-record-chart-scale.ts`（新規。受け口層の純粋な関数だけのファイル。React・`victory-native` に依存しない）：`chartScaleOf(bars, bands, gridColor)` を置く。描画の部品が受け取った値（分の単位）から、`CartesianChart` に渡す値（時間の単位）を作る
+    - 棒：`data` は `{ index, hours }`（`bars` の分を60で割る。`null` は 0。丸めない）、`domainY` は `[0, CHART_BAR_MAX_MINUTES / 60]`（0〜12）
+    - 帯：`data` は `{ index, from, to }`（`bands` の `from`・`to` を60で割る。`null` の日は 0・0。丸めない。`CartesianChart` が日の横の位置を決めるためだけに使う）、`rects` は日ごとの `{ top, bottom } | null`（上下を反転した時間の単位：`top` は `CHART_AXIS_MINUTES / 60 - from / 60`、`bottom` は `CHART_AXIS_MINUTES / 60 - to / 60`。帯のない日は `null` のまま）、`domainY` は `[0, CHART_AXIS_MINUTES / 60]`（0〜24）
+    - `yAxis`：`[{ tickValues: <横線の位置の定数>, tickCount: <その定数>.length, lineColor: gridColor }]`（`tickCount` を定数の長さから作るのは、`tickValues` が `tickCount`（既定5）より多いと黙って間引かれるため）
+    - 上限を超える値は切らずにそのまま割る（上限で切るのは集計のサービスの役目。02 の 3.3）
+  - `src/features/sleep-record/sleep-record-chart-canvas.tsx`
+    - 受け取る値（props の `bars`・`bands`）は今のまま分の単位。props に `gridColor`（配色の `chartGrid`）を足す
+    - `chartScaleOf` の結果を、`CartesianChart` の `data`・`domain.y`・`yAxis` と、帯の `Rect`（`rects` が `null` でない日だけ描く。`y` は `yScale(top)`、高さは `yScale(bottom) - yScale(top)`）に渡すだけにする。フォントは渡さない（数字は今のとおり画面の目盛りの文字で出す）
+    - 2つのグラフの間に `space.xl` のすき間を入れ、目盛りの文字の列（列の間 `space.xl`）とそろえる
+    - 0〜12・0〜24 は `nice()` で広がらない（d3-scale 4.0.3 を node で動かして確かめた。`nice()` をかけると 0〜720 は 0〜800、0〜1440 は 0〜1600 に広がるが、0〜12・0〜24 は変わらない）。Jest では確かめず（`d3-scale` は ESM だけのパッケージで、今の Jest の設定では読み込めないため）、実機で 12時間の棒が「12時間」の横線に届くことで見る（3.10.10）
+  - `src/features/sleep-record/sleep-record-chart-screen.tsx`：`gridColor={colors.chartGrid}` を渡す
+  - `tests/setup/native-render-mocks.js`：`victory-native` の `CartesianChart` の差し替えを、props を持たない空の `View` を1つ描く名前付きの部品にする（I14-9 で、描かれた `View` から Fiber をたどって `CartesianChart` が受け取った props を読むため。グラフの絵を描かないことは変えない。`Bar` と Skia の `Rect` は今のまま何も描かない）
+  - `DESIGN.md`：2 の表に `chartGrid` を足し、見やすさの決まり（3:1）の対象外であることを書く
+- 目盛りの文字（`BAR_TICKS`・`BAND_TICKS`）を定数から作る直しは、02 の TODO ③のまま今回はしない（文字は変えない）
+- testing.md の「差し替えた部品に渡す値は、純粋関数の単体テストで確かめる」に合わせ、値の作り方は `chartScaleOf` の単体テスト（U19）で確かめる。描画の部品が `chartScaleOf` の結果を `CartesianChart` に渡していること（今回直す縮みの本体）は、I14-9 で差し替えの部品が受け取った props を読んで守る。描いた絵（棒の高さ・横線の見え方）と帯の `Rect` の位置は、差し替えの部品が子を描かないため実機で見る（3.10.10）
+- 横線は `victory-native` がグラフの範囲で切り取って描く（`YAxis.tsx` の `clip`）。範囲を 0〜12・0〜24 ちょうどにするので、上端・下端の線は太さの半分が切れて薄く見えるおそれがある。実機で見て（3.10.10）、薄ければ、そのときに直し方を人間と決める（`domainPadding` で余白を取る案は、余白を足したあとに `nice()` がかかって範囲が広がり、縮みが戻るので使えない）
 
 ## 4. テスト影響範囲
 - URL は変わらないので、`renderRouter` の `initialUrl` と移動先の確かめ（`getPathname`）は変えない。`warmUpApp` の読み込むパスだけ直す
@@ -409,6 +440,9 @@
 - （3.10）一覧の行を `getAllByTestId('sleep-record-row')[0]` で押すテスト：昨夜のカードには別の `testID`（`sleep-record-last-night`）を付けるので変わらない
 - （3.10）詳細の中間テスト（`sleep-record-detail-screen.test.tsx`）：内訳の文字の組み立てを `formatBreakdown` に移しても文字は同じなので変わらない見込み。横棒の区間の `testID` も変えない
 - （3.10）推移の中間テスト（`sleep-record-chart-screen.test.tsx`）：平均のカードは読み上げの文字（`getByLabelText`）で探しているので、`AppCard` にしても変わらない見込み。T093・T094（I14-5。描画の部品に渡る棒・帯の色）は `chartBar` の値（ライト `#4F5BD5`、ダーク `#8FA2FF`）を直書きしているので、手順15 で先に期待値を琥珀色（`#9A5800`・`#FFB84D`）に直し（Red）、`app-theme.ts` を直す（Green）
+- （3.10.11）`tests/unit/lib/ui/app-theme.test.ts` の T010・T011（配色の値）：`chartGrid` が増えるので、先に期待値に足し（Red）、`app-theme.ts` を直す（Green）。T013（U12-2）・U12-4 は組み合わせ・対象を変えないので通ったまま
+- （3.10.11）`tests/setup/native-render-mocks.js`：差し替えの `CartesianChart` が空の `View` を1つ描くようになる。props のない `View` なので、文字・読み上げの文字・`testID` で探す既存のテストには当たらない見込み。要素の数を数えるテストがあれば、手順20で全テストを走らせて洗い出す
+- （3.10.11）`sleep-record-chart-screen.test.tsx` の T093・T094（I14-5）：期待に `gridColor` を足す（Red）→ 描画の部品と画面を直す（Green）。描画の部品の props（`bars`・`bands`）は分のままなので、ほかの既存のテスト（02 の I6-11 など）は変わらない
 - （3.10）タブの中間テスト（`tests/integration/app/app-tabs.test.tsx`）：タブが4つになっても、既存の項目は `router.navigate` で移るので変わらない見込み
 - （3.10）DB を使う中間テスト：テスト用DBに新しいマイグレーションが当たる（`app_settings` が増えるだけ）。睡眠のテーブルには触れないので変わらない見込み
 - （3.10）`tests/integration/helpers/load-app.ts` の `warmUpApp`：`(settings)/_layout`・`(settings)/settings` を読み込むパスに足す。`tests/integration/helpers/test-db.ts`：Drizzle のスキーマに `app-settings.schema.ts` を足す
@@ -437,6 +471,13 @@
   - U17-3 境界：`'#12'`（2桁）・`'#12345'`（5桁）・`'#ggg'`（16進でない）・`'transparent'`・`padding: 16`・`'見出し #1'`・テンプレート文字列 `` `見出し #1` ``・`` `#${n}` `` はエラーにならない
   - U17-4 既存の `no-console` は `src/` で今のままエラーになる（設定を足しても消えない）
   - （U17-4 と、U12-4 のうち `chartBar`・`chartBand` は、今の作りでも通る。テストリストを作るときに「Red にならない。変わらないことを守るテスト」と明記する）
+
+- （3.10.11）U18 横線の位置の定数（`sleep-record.types.ts`）：`CHART_BAR_GRID_HOURS` は 0 から `CHART_BAR_MAX_MINUTES / 60` まで、`CHART_AXIS_GRID_HOURS` は 0 から `CHART_AXIS_MINUTES / 60` まで、等しい間隔で増える（定数を変えたときの見張り）。本数が目盛りの文字の数と同じことは、文字が画面の中の定数なので実機で見る（02 の TODO ③）
+- （3.10.11）U19 描画の縮尺（`sleep-record-chart-scale.ts` の `chartScaleOf`）
+  - 棒：720分 → 12、0分 → 0、`null` → 0、割り切れない 415分 → 415/60（丸めない）、上限を超える 750分 → 12.5（切らない）。`index` は日の順のまま。`domainY` は `[0, 12]`
+  - 帯：`from` 0・`to` 1440 → `data` 0・24、`rects` `{ top: 24, bottom: 0 }`。`from` 300・`to` 766 → `data` 5・766/60（丸めない）、`rects` `{ top: 19, bottom: 24 - 766 / 60 }`。`null` の日 → `data` 0・0、`rects` `null`。`domainY` は `[0, 24]`
+  - `yAxis`：棒は `[{ tickValues: [0, 4, 8, 12], tickCount: 4, lineColor: <渡した色> }]`、帯は `[{ tickValues: [0, 6, 12, 18, 24], tickCount: 5, lineColor: <渡した色> }]`
+  - 日数 0（`bars`・`bands` が空）：`data`・`rects` は空、`domainY` と `yAxis` は同じ
 
 ### 中間（`tests/integration/`）
 - I12 タブと移動（`renderRouter` で実際の `src/app/` を読み込む。新規 `tests/integration/app/app-tabs.test.tsx`）
@@ -467,8 +508,10 @@
   - I14-3 一覧の入口：時刻（または「未設定」）が分けて出て、ボタンの名前は今の「アラーム …」。`testID` が `smart-alarm-entry`
   - I14-4 推移の平均：3つのカードの読み上げの文字が「平均 …」「就寝 …」「起床 …」で、値が DB のデータどおり
   - I14-5 グラフの描画の部品（`SleepRecordChartCanvas`。差し替えないアプリの部品）が受け取る棒・帯の色の props が、配色の `chartBar`・`chartBand` になる（ダークの設定ではダークの値）。確かめ方は 02 の I6-11 と同じく、描画された要素から Fiber をたどって部品の props を読む（`sleep-record-chart-screen.test.tsx` の `propsOf`）。`victory-native`・Skia の差し替え（何も描かない）は変えない。描画の部品の中で色が `Bar`・`Rect` に渡ることは、Jest では描かないため実機で見る（3.9）
+  - （3.10.11）横線の色の props `gridColor` も、配色の `chartGrid` になる（ダークの設定ではダークの値）
   - I14-6 一覧に「週・月の推移」ボタンが出ない（読み込み中・連携の案内あり・睡眠0件・行あり・一覧の読み取りの失敗のどれでも）
   - I14-7 共通の部品：ボタンと押せるカードは、押すと `onPress` が呼ばれ、役割が `button`。`disabled` のときは押しても `onPress` が呼ばれず、読み上げの状態が `disabled`
+  - （3.10.11）I14-9 描画の部品が `CartesianChart`（差し替えの部品）に渡す値：`/chart` で開き、差し替えの部品が描く空の `View` から Fiber をたどって2つの `CartesianChart` の props を集め、`yKeys`（`['hours']` と `['from', 'to']`）で棒と帯を見分ける（並びの順・入れ子に依存しない）。棒は `domain.y` が `[0, 12]`・`data` の `hours` が画面の日ごとの睡眠時間の60分の1・`yAxis` の `tickValues` が `[0, 4, 8, 12]`、帯は `domain.y` が `[0, 24]`・`yAxis` の `tickValues` が `[0, 6, 12, 18, 24]`。`lineColor` はライト・ダークの `chartGrid`。直す前は `domain.y` が分の `[0, 720]`・`[0, 1440]` で `yAxis` がないので落ちる
 - （3.10）I17 一覧の昨夜のカード（`sleep-record-list-screen.test.tsx` に足す。`renderRouter` で `/` を開く。I17-7・I17-7b だけは、01 の T162 と同じく一覧の画面の部品を直接描画する（同期の部品を通さず、同期が DB に書いて失敗することがないため））
   - I17-1 今が 11/25 12:00 で、シード S の 11/25 の主睡眠があるとき：`testID` `sleep-record-last-night` のカードの読み上げの文字が「昨夜 ＜主睡眠の睡眠時間＞ ＜就寝〜起床＞」（詳細の画面の大きな数字・時刻と同じ文字）。役割は `button`。ステージの横棒の区間（`sleep-record-stage-segment-<ステージ>`）がカードの中に4つ（深い・浅い・REM・覚醒の順）
   - I17-2 I17-1 のカードを押すと `/sleep/2026-11-25` へ移る
@@ -518,6 +561,7 @@
 - I14-8：03 の `smart-alarm-screen.test.tsx`（設定・解除）・`use-smart-alarm-handoff.test.tsx`（スヌーズ）。I14-1・I14-6：01 の `sleep-record-detail-screen.test.tsx`・`sleep-record-list-screen.test.tsx`、I14-2・I14-3：03 の `smart-alarm-screen.test.tsx`・`smart-alarm-entry.test.tsx`、I14-4・I14-5：02 の `sleep-record-chart-screen.test.tsx`（既存に足す）
 - E4〜E6：`tests/e2e/chart-flow.yaml`・`alarm-flow.yaml`・`alarm-ring.yaml`・`subflows/clear-alarm.yaml`・`seed/README.md`（既存を直す）
 - （3.10）U12-4：`tests/unit/lib/ui/app-theme.test.ts`（既存に足す）。U16：`tests/unit/features/sleep-record/sleep-record-format.service.test.ts`（既存に足す）。U17：`tests/unit/eslint.config.test.ts`（新規。対象の `eslint.config.js` の名前に合わせる。ESLint の `ESLint` クラスを動かすため、ファイルの先頭で `@jest-environment node` を指定する）。I17：`tests/integration/features/sleep-record/sleep-record-list-screen.test.tsx`（既存に足す）。I16（I16-6 を除く）：`tests/integration/features/app-settings/app-settings-screen.test.tsx`（新規）。I16-6：`tests/integration/features/app-settings/app-settings.schema.test.ts`（新規）。E7：`tests/e2e/settings-flow.yaml`（新規）
+- （3.10.11）U18：`tests/unit/features/sleep-record/sleep-record.types.test.ts`（新規。対象の `sleep-record.types.ts` の名前に合わせる）。U19：`tests/unit/features/sleep-record/sleep-record-chart-scale.test.ts`（新規）。I14-9：`tests/integration/features/sleep-record/sleep-record-chart-screen.test.tsx`（既存に足す）
 
 ## 6. 実装順
 1. 設定：`npx expo install expo-symbols`。Jest で `SymbolView` が描けるか確かめ、描けなければ `tests/setup/` で差し替える（`NativeTabs` は描けると確かめ済みで差し替えない。もし描けなくなっていたら、作業を止めて人間に報告する）。全テストが通ったままであることを確かめる
@@ -541,7 +585,9 @@
 16. 案E：U16 → `formatBreakdown` を足し、`use-sleep-record-detail.ts` から使う（詳細の既存のテストが通ったまま）→ I17 → `use-sleep-record-list.ts` の `lastNight`、`sleep-record-last-night-card.tsx`、`sleep-record-list-screen.tsx`。4 の「同じ文字が2つに当たる」テストを直す
 17. 案D：I16-6 → `app-settings.schema.ts`・`src/lib/db.ts`・`npx drizzle-kit generate` → I16-1〜I16-5・I16-5b・I16-7・I16-8 → repository・service・store・`app-settings-color-scheme-provider.tsx`・`use-app-settings.ts`・`app-settings-screen.tsx`・`src/app/(settings)/`・`src/app/_layout.tsx`、テストの補助（`tests/integration/helpers/test-db.ts` の Drizzle のスキーマに `app-settings.schema.ts` を足す、`tests/integration/helpers/load-app.ts` の `warmUpApp` に `(settings)/_layout`・`(settings)/settings` を足す。どちらも I16 の Red の前に済ませる） → E7 のフローを足す（実行はエミュレータのある環境で行う）
 18. `DESIGN.md` の冒頭の「3.10 が優先する」を消し、6・7 を 3.10.8 の最後の手順のとおり直す
-19. 人間が実機・Expo Go で 3.10.10 を見る
+19. 人間が実機・Expo Go で 3.10.10 を見る（途中で横線の問題を見つけ、20・21 を足した）
+20. 横線と縦の範囲（3.10.11）：T300（Red）→ `app-theme.ts` に `chartGrid`（Green）→ T301（Red）→ `sleep-record.types.ts` の定数（Green）→ T302・T303（Red）→ `sleep-record-chart-scale.ts` の `chartScaleOf`（Green）→ `native-render-mocks.js` の差し替え（全テストが通ったままを確かめる）→ T304・T305（Red）→ `sleep-record-chart-canvas.tsx`（`chartScaleOf` の結果を渡す・`gridColor`・グラフの間のすき間）と `sleep-record-chart-screen.tsx` の `gridColor`（Green）→ `DESIGN.md` の 2 の表 → T306
+21. 人間が実機・Expo Go で、横線と 19 の残りの項目を見る
 
 ## 7. コミット前テスト実行
 - `npm test`（単体・中間）
@@ -560,7 +606,7 @@
 - （3.10）配色の設定以外の設定（アラームの音・通知など）
 - （3.10）時刻で配色を自動で切り替える（夜だけダークなど）
 - （3.10）昨夜のカードに内訳の行・昼寝を出す（詳細で見る）
-- グラフの絵の描き方の変更（色以外。棒・帯の形・目盛りの位置は 02 のまま）
+- グラフの絵の描き方の変更（色以外。棒・帯の形・目盛りの位置は 02 のまま）。例外：3.10.11 の横線・縦の範囲（時間の単位）・2つのグラフの間のすき間
 - 読み上げの文字・案内やボタンの文言・出す条件の変更（01〜03 の設計書のまま。例外は 3.1 の「タブに戻ったとき」：就寝予定・起きたい時刻がタブを行き来しても残ること、戻ったときに読み直すこと）。見た目のために足すもの（タブのラベル「記録」「推移」「アラーム」、ヘッダーの見出し、詳細の日付の見出しと「昼寝」の見出し、平均のカードの小さな名前「平均睡眠」「就寝」「起床」（読み上げは今の「平均 …」のまま）、候補の説明の分けた文字「4サイクル・6時間14分後」、「次のアラーム」「アラーム」の小さな名前、就寝予定・起きたい時刻の行の名前「就寝予定」「起きたい時刻」）は 3.4・3.5 のとおり足す
 - （3.10）上の「見た目のために足すもの」に、3.10.5・3.10.6 の文言を足す：タブのラベル「設定」とヘッダーの見出し「設定」、昨夜のカードの「昨夜」「今朝の睡眠はまだ届いていません」「リングのアプリで同期したあと、下に引いて更新してください」、設定の画面の「画面の色」「端末の設定に合わせる」「常にダーク」「常にライト」「暗い部屋で見るときは『常にダーク』がまぶしくありません」「設定を保存できませんでした」「設定を読み込めなかったため、端末の設定に合わせています」
 - iOS の E2E（01〜03 と同じく、iOS を確かめられる環境が決まるまで）
@@ -732,8 +778,8 @@
 | T101 | シード「14日分」・アラームなし | `alarm-flow.yaml`・`alarm-ring.yaml`（入口は `id: smart-alarm-entry` で待って押す。一覧へは `tapOn: 記録`）、`subflows/clear-alarm.yaml`（同じ直し） | 03 の E5・E6 の期待のまま通る（タブのラベル・ヘッダーの「アラーム」に当たらない）。直した経路で確かめること：`tapOn: 記録` のあと一覧の入口（`id: smart-alarm-entry`）に設定した時刻（`'アラーム.* ${output.time}'`）が出る。解除のあと `tapOn: 記録` で入口が「アラーム 未設定」に戻る。`alarm-ring.yaml` の `assertVisible: '次のアラーム .*（スヌーズ）'` は、読み上げの文字を1つの要素にまとめる（3.4）ので今の文字のまま当たる。当たらなければ `id` で探して文字を確かめる形に直す（3.6） | E5・E6 |
 | T102 | （フローではない） | `seed/README.md` の E4 の説明を直す | 「タブの『推移』を開き」になっている | E4 |
 
-### 3.10 の修正（手順9〜19）
-- 番号は T200 から、手順ごとに区切りを空ける（T200 台：手順9〜11、T210 台：手順12、T220 台：手順13、T230 台：手順14、T240 台：手順15、T250〜T269：手順16、T270〜T289：手順17、T290 台：E2E）
+### 3.10 の修正（手順9〜21）
+- 番号は T200 から、手順ごとに区切りを空ける（T200 台：手順9〜11、T210 台：手順12、T220 台：手順13、T230 台：手順14、T240 台：手順15、T250〜T269：手順16、T270〜T289：手順17、T290 台：E2E・手順18〜19、T300 台：手順20〜21）
 - 共通の前提（3.10 で足すもの。上の共通の前提はそのまま使う）
   - 配色の値は、3.10 の手順13〜15 を終えたものから 3.10.4 の表の新しい値、終えていないものは 3.2 の表の値
   - 昨夜のカード（I17）は、`testID` `sleep-record-last-night` の要素を `getByTestId` で取り、その要素の読み上げの文字（`accessibilityLabel`）を完全一致で確かめる（3.10.5）。カードの中の横棒の区間は `within` で囲み、`includeHiddenElements: true` で探す（詳細の T084〜T090 と同じく、区間は読み上げの対象外のため）
@@ -850,6 +896,20 @@
 | T295 | （テストを書く項目ではなく、手順18 の確認） | `DESIGN.md` を読む | 冒頭の「3.10 が優先する」がなく、2〜5 の値が `app-theme.ts`・`app-sizes.ts`・`app-text.tsx` と一致する（人の目で突き合わせる）。6・7 に「2026-12-02 に採用、設計書 04 の 3.10」がある | 3.10.8 |
 | T296 | （テストを書く項目ではなく、人間の確認） | 3.10.10 の項目を実機・Expo Go で見る | 結果を設計書の 3.10.10 の後ろに追記する | 3.10.10 |
 
+### 手順20 横線と縦の範囲（3.10.11）
+- 配色の期待値は、3.2 の表の値に 3.10.4 の表の新しい値（`chartGrid` を含む）を重ねたもの
+- I14-9（T304）は、差し替えの `CartesianChart` が描く空の `View` を `container.queryAll` で集め、各 `View` の Fiber を親へたどって差し替えの部品（`victory-native` から import した `CartesianChart`）の props を読む。棒と帯は `yKeys` で見分ける
+
+| ID | 前提 | 操作 | 期待結果 | 対応 |
+| --- | --- | --- | --- | --- |
+| T300 | （既存の T010・T011 の期待値を直す）T010 の期待するダークの値に `chartGrid` `#414C84`、T011 の期待するライトの値に `chartGrid` `#BEC4DA` を足し、説明の「16の値」を「17の値」にする | `npm test -- tests/unit/lib/ui/app-theme.test.ts` → `app-theme.ts` の型とライト・ダークに `chartGrid` を足す | 直した直後は T010・T011 が落ちる（Red）。`app-theme.ts` を直すと通り、T013（U12-2）・U12-4 も通ったまま | 4・U12-1 |
+| T301 | なし（`tests/unit/features/sleep-record/sleep-record.types.test.ts`、新規） | `CHART_BAR_GRID_HOURS`・`CHART_AXIS_GRID_HOURS` の隣り合う差を求める | 最初が 0、最後がそれぞれ `CHART_BAR_MAX_MINUTES / 60`（12）・`CHART_AXIS_MINUTES / 60`（24）、差がすべて等しい（棒 4、帯 6）。定数がない今は落ちる（Red） | U18 |
+| T302 | なし（`tests/unit/features/sleep-record/sleep-record-chart-scale.test.ts`、新規） | `chartScaleOf(bars, bands, '#123456')` に、`bars` `[720, 0, null, 415, 750]`、`bands` `[{ from: 0, to: 1440 }, { from: 300, to: 766 }, null, { from: 0, to: 0 }, null]` を渡す | 棒の `data` `[{ index: 0, hours: 12 }, { index: 1, hours: 0 }, { index: 2, hours: 0 }, { index: 3, hours: 415 / 60 }, { index: 4, hours: 12.5 }]`（割り切れない値も `toBe` で、丸めないことを確かめる）。帯の `data` `[{ index: 0, from: 0, to: 24 }, { index: 1, from: 5, to: 766 / 60 }, { index: 2, from: 0, to: 0 }, { index: 3, from: 0, to: 0 }, { index: 4, from: 0, to: 0 }]`、`rects` `[{ top: 24, bottom: 0 }, { top: 19, bottom: 24 - 766 / 60 }, null, { top: 24, bottom: 24 }, null]`。`domainY` は `[0, 12]`・`[0, 24]`。`yAxis` は棒 `[{ tickValues: [0, 4, 8, 12], tickCount: 4, lineColor: '#123456' }]`・帯 `[{ tickValues: [0, 6, 12, 18, 24], tickCount: 5, lineColor: '#123456' }]`。ファイルがない今は落ちる（Red） | U19 |
+| T303 | T302 と同じファイル | `chartScaleOf([], [], '#123456')` | 棒・帯の `data` と帯の `rects` が空の配列。`domainY` と `yAxis` は T302 と同じ | U19 |
+| T304 | シード S、`useColorScheme` は `'light'`。`/chart` で開く（T093 と同じ） | 差し替えの `CartesianChart` の props を2つ集め、`yKeys` で棒と帯に分ける | 棒：`yKeys` `['hours']`、`domain.y` `[0, 12]`、`data` の `hours` が、同じ画面の `SleepRecordChartCanvas` の props の `bars` を60で割った値（`null` は 0）、`yAxis` `[{ tickValues: [0, 4, 8, 12], tickCount: 4, lineColor: '#BEC4DA' }]`。帯：`yKeys` `['from', 'to']`、`domain.y` `[0, 24]`、`yAxis` `[{ tickValues: [0, 6, 12, 18, 24], tickCount: 5, lineColor: '#BEC4DA' }]`。直す前は `domain.y` が `[0, 720]`・`[0, 1440]` で `yAxis` がない（Red） | I14-9 |
+| T305 | （既存の T093・T094 に足す）T093（ライト）は `gridColor` が `#BEC4DA`、T094（ダーク）は `#414C84`。T094 では T304 と同じ集め方で、2つの `yAxis` の `lineColor` が `#414C84` であることも確かめる | `npm test -- tests/integration/features/sleep-record/sleep-record-chart-screen.test.tsx` → `sleep-record-chart-canvas.tsx`、`sleep-record-chart-screen.tsx` の `gridColor` | 直した直後は T093・T094 が落ちる（`gridColor` が `undefined`。Red）。直すと T304・T305 が通り、02 の既存のテスト（`bars`・`bands` は分のまま）も通ったまま | 4・I14-5・I14-9 |
+| T306 | （テストを書く項目ではなく、手順20 のあとの確認） | `npm test`、`npm run lint`、`npx tsc --noEmit` | 全件成功。`DESIGN.md` の 2 の表に `chartGrid` があり、値が `app-theme.ts` と一致し、3:1 の対象外と書いてある | 3.10.11 |
+
 ## レビュー記録
 <!-- ai-review スキルが合格時に1行ずつ追記する（例：- 2026-11-18 plan 合格（1ラウンド）） -->
 - 2026-11-30 plan 合格（5ラウンド。5ラウンド目の P1 2件を直したうえで人間の判断で合格。P2 は全部直した）
@@ -858,7 +918,9 @@
 - 2026-11-30 impl 合格（2ラウンド。1ラウンド目 P0 1件（アラームの結果のカードの種類）・P1 2件（詳細のアイコン、03 T119 の名前）を修正。2ラウンド目は P0・P1 0件。P2 は TODO：useRefocus が作られた時点の回数で呼ぶ、openSettings の await 後の結果への追記の競合、推移の失敗表示の testID、formatCandidate と formatCandidateParts の重複、テスト終了時の worker の後片付けの警告、expectResult の重複、推移の平均の文言・内訳の文字の組み立てを画面・フックからサービスへ、行の名前「就寝予定」の重複、import の並び。E2E の `tapOn: 記録` は最初の実行で確かめる）
 - 2026-12-02 plan 合格（3.10 の修正。3ラウンド、P1 4→3→0。要確認は人間が決めた：昼寝が昨夜に出るのを受け入れる、DESIGN.md・CLAUDE.md をこのブランチに含める（今回限り）、同じ項目を押しても保存し直す、余白の数字は人の目で守る、要件は機能の節に置く、04 の修正のまま。3ラウンド目の P2 10件は全部直した）
 - 2026-12-02 test 合格（3.10 の修正、T200〜T296。4ラウンド、P1 3→3→3→1。4ラウンド目の P1 1件・P2 9件を直したうえで人間の判断で合格。I17-10 は睡眠0件から同期で届く場合で代表させる、ESLint のテンプレート文字列も大文字・小文字を区別しない、`eslint-config-expo` に `no-restricted-syntax` はない、と決めた）
+- 2026-12-02 plan 合格（3.10.11 推移のグラフの横線と縦の範囲の追加。3ラウンド、P0/P1 1/2→1/4→0/2。3ラウンド目の P1 2件・P2 7件・要確認2件（置き場所は別ファイル、U18 は残す）を直したうえで人間の判断で合格）
 
 ## 修正履歴
 <!-- 既存機能の修正時に1行ずつ追記する（例：- 2026-12-01 ログイン失敗時のロック回数を5回に変更） -->
 - 2026-12-02 DESIGN.md を作り、余白・角丸の定数化・ESLint の色の禁止・配色の見直し（ステージ・琥珀色の差し色・ダークの文字）・一覧の昨夜のカード・配色の設定（4つ目のタブ）を足す（3.10）
+- 2026-12-02 推移のグラフの横線を、目盛りの文字の位置に合わせ、配色の `chartGrid` で描く。縦の範囲が広げられて棒・帯が約1割縮んでいたのを、部品の中で時間の単位にして直し、2つのグラフの間に目盛りの文字の列と同じすき間を入れる（3.10.11）
