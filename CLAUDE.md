@@ -21,18 +21,13 @@
 
 ## ディレクトリ構成
 
-- `.claude/rules/` — 開発ルール。作業前に該当ファイルを読むこと
 - `docs/prompt/` — プロンプトテンプレ。関係ないので、一切読まないこと。
 - `docs/features/` — 機能ごとの設計書。1機能1ファイル（例：`01_login.md`）で、要件・設計・タスクを1枚にまとめる
 - `docs/pr/` — PR本文の下書き（create-pr スキルが作成し、投稿前に人間が承認する。`.gitignore` で除外しており、コミットしない）
 - `src/app/` — expo-router の画面ルート（URLに対応するファイル）。features の画面を呼ぶだけの薄いファイルにする
 - `drizzle/` — drizzle-kit が生成するマイグレーション（手で編集しない）
-- `tests/` — 単体テスト（`unit/`）、中間テスト（`integration/`）、E2Eテスト（`e2e/`、Maestro のフロー）
 
 ## 主要コマンド
-
-開発サーバーの起動（開発ビルドを入れた端末から接続する）
-- `npx expo start`
 
 テスト実行
 - 単体・中間：`npm test`（単体だけなら `npm test -- tests/unit`）
@@ -40,10 +35,6 @@
 
 ビルド
 - 開発ビルド：`eas build --profile development --platform ios`（Android は `--platform android`）
-
-リント・型チェック
-- `npm run lint`
-- `npx tsc --noEmit`
 
 マイグレーションの生成（テーブル定義を変更したとき）
 - `npx drizzle-kit generate`
