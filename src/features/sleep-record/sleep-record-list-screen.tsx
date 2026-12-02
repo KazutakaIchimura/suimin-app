@@ -8,6 +8,7 @@ import { useSleepRecordList } from '@/features/sleep-record/use-sleep-record-lis
 import { AppButton } from '@/lib/ui/app-button';
 import { AppCard } from '@/lib/ui/app-card';
 import { AppNotice } from '@/lib/ui/app-notice';
+import { radius, space } from '@/lib/ui/app-sizes';
 import { AppText } from '@/lib/ui/app-text';
 import { useAppTheme } from '@/lib/ui/use-app-theme';
 
@@ -107,8 +108,8 @@ function SleepRecordList({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
-  content: { padding: 16, gap: 12 },
-  header: { gap: 12 },
-  chip: { alignSelf: 'flex-start', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm },
+  content: { padding: space.lg, gap: space.md },
+  header: { gap: space.md },
+  chip: { alignSelf: 'flex-start', borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xxs },
 });
