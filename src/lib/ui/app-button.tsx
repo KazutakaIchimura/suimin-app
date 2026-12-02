@@ -3,6 +3,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AppIcon, type IconName } from '@/lib/ui/app-icon';
+import { radius, space } from '@/lib/ui/app-sizes';
 import { useAppTheme } from '@/lib/ui/use-app-theme';
 
 type Props = {
@@ -62,12 +63,12 @@ const styles = StyleSheet.create({
   button: {
     minHeight: 44,
     minWidth: 44,
-    paddingHorizontal: 16,
-    borderRadius: 12,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  content: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  content: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   label: { fontSize: 15, fontWeight: '600' },
   pressed: { opacity: 0.7 },
   disabled: { opacity: 0.4 },

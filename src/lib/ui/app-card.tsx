@@ -1,9 +1,10 @@
-// カード（設計書 docs/features/04_visual-design.md の 3.3）。surface の背景・角丸 16・内側の余白 16。表示と操作の受け付けだけ。
+// カード（設計書 docs/features/04_visual-design.md の 3.3）。surface の背景・角丸 `radius.lg`・内側の余白 `space.lg`。表示と操作の受け付けだけ。
 // onPress を渡すと押せるカード（役割 button、右端に「›」。押している間と押せないときは薄くする）
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppIcon } from '@/lib/ui/app-icon';
+import { radius, space } from '@/lib/ui/app-sizes';
 import { useAppTheme } from '@/lib/ui/use-app-theme';
 
 type Props = {
@@ -54,9 +55,14 @@ export function AppCard({
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 16, padding: 16, borderWidth: StyleSheet.hairlineWidth, gap: 8 },
-  pressable: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  body: { flex: 1, gap: 4 },
+  card: {
+    borderRadius: radius.lg,
+    padding: space.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: space.sm,
+  },
+  pressable: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  body: { flex: 1, gap: space.xs },
   pressed: { opacity: 0.7 },
   disabled: { opacity: 0.4 },
 });

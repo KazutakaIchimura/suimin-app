@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { AppCard } from '@/lib/ui/app-card';
 import { AppIcon } from '@/lib/ui/app-icon';
+import { space } from '@/lib/ui/app-sizes';
 
 type Props = {
   kind: 'info' | 'error';
@@ -31,6 +32,6 @@ export function AppNotice({ kind, children, testID }: Props) {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
-  body: { flex: 1, gap: 8 },
+  row: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start' },
+  body: { flex: 1, gap: space.sm },
 });
