@@ -10,10 +10,10 @@ const DARK = {
   border: '#2C3566',
   text: '#D3D7EA',
   textMuted: '#A9AFD1',
-  primary: '#8FA2FF',
+  primary: '#FFB84D',
   onPrimary: '#0E1330',
   danger: '#FF7A8A',
-  chartBar: '#8FA2FF',
+  chartBar: '#FFB84D',
   chartBand: '#B9A6F0',
   stageDeep: '#6272F5',
   stageLight: '#B3C0FF',
@@ -29,10 +29,10 @@ const LIGHT = {
   border: '#DDE1EE',
   text: '#1B1F3B',
   textMuted: '#5A6080',
-  primary: '#4F5BD5',
+  primary: '#9A5800',
   onPrimary: '#FFFFFF',
   danger: '#C62845',
-  chartBar: '#4F5BD5',
+  chartBar: '#9A5800',
   chartBand: '#8E7CC3',
   stageDeep: '#2E3A9E',
   stageLight: '#6F86E8',
@@ -132,7 +132,7 @@ describe('navigationThemeOf', () => {
     const nav = navigationThemeOf(themeOf('light'), DefaultTheme);
     expect(nav.dark).toBe(false);
     expect(nav.colors).toEqual({
-      primary: '#4F5BD5',
+      primary: '#9A5800',
       background: '#F5F6FB',
       card: '#FFFFFF',
       text: '#1B1F3B',
@@ -146,7 +146,7 @@ describe('navigationThemeOf', () => {
     const nav = navigationThemeOf(themeOf('dark'), DarkTheme);
     expect(nav.dark).toBe(true);
     expect(nav.colors).toEqual({
-      primary: '#8FA2FF',
+      primary: '#FFB84D',
       background: '#0E1330',
       card: '#1A2147',
       text: '#D3D7EA',

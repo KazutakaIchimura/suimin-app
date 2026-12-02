@@ -28,10 +28,10 @@
 | `border` | `#DDE1EE` | `#2C3566` | カードの線・区切り |
 | `text` | `#1B1F3B` | `#D3D7EA` | 本文・数字 |
 | `textMuted` | `#5A6080` | `#A9AFD1` | 補足・小さな見出し・目盛り |
-| `primary` | `#4F5BD5` | `#8FA2FF` | 差し色・選んだタブ・ボタン |
+| `primary` | `#9A5800` | `#FFB84D` | 差し色・選んだタブ・ボタン |
 | `onPrimary` | `#FFFFFF` | `#0E1330` | `primary` の上の文字 |
 | `danger` | `#C62845` | `#FF7A8A` | 失敗の表示 |
-| `chartBar` | `#4F5BD5` | `#8FA2FF` | グラフの棒（睡眠時間） |
+| `chartBar` | `#9A5800` | `#FFB84D` | グラフの棒（睡眠時間） |
 | `chartBand` | `#8E7CC3` | `#B9A6F0` | グラフの帯（就寝〜起床） |
 | `stageDeep` | `#2E3A9E` | `#6272F5` | ステージ「深い」 |
 | `stageLight` | `#6F86E8` | `#B3C0FF` | ステージ「浅い」 |

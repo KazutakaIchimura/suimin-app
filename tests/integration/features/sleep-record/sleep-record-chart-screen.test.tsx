@@ -552,8 +552,8 @@ describe('04 推移の見た目', () => {
   });
 
   it.each([
-    ['light', '#4F5BD5', '#8E7CC3'],
-    ['dark', '#8FA2FF', '#B9A6F0'],
+    ['light', '#9A5800', '#8E7CC3'],
+    ['dark', '#FFB84D', '#B9A6F0'],
   ] as const)(
     'T093・T094 %s の設定では、描画の部品に配色の棒・帯の色が渡る',
     async (scheme, bar, band) => {
