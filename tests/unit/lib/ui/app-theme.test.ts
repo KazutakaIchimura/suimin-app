@@ -15,11 +15,11 @@ const DARK = {
   danger: '#FF7A8A',
   chartBar: '#8FA2FF',
   chartBand: '#B9A6F0',
-  stageDeep: '#5C6CFF',
-  stageLight: '#9AA8FF',
-  stageRem: '#C79BFF',
+  stageDeep: '#6272F5',
+  stageLight: '#B3C0FF',
+  stageRem: '#3FC9B6',
   stageAwake: '#FFB877',
-  stageUnspecified: '#7A809E',
+  stageUnspecified: '#8C92B0',
 };
 
 const LIGHT = {
@@ -34,11 +34,11 @@ const LIGHT = {
   danger: '#C62845',
   chartBar: '#4F5BD5',
   chartBand: '#8E7CC3',
-  stageDeep: '#3B4BC8',
-  stageLight: '#7C8CF0',
-  stageRem: '#B07CE8',
-  stageAwake: '#F0A35E',
-  stageUnspecified: '#A3A8BF',
+  stageDeep: '#2E3A9E',
+  stageLight: '#6F86E8',
+  stageRem: '#138A7E',
+  stageAwake: '#C76A12',
+  stageUnspecified: '#868BA3',
 };
 
 describe('themeOf', () => {
@@ -99,6 +99,31 @@ describe('文字の見やすさ', () => {
   it.each(CASES)('T013 %s の %s と %s のコントラスト比が 4.5 以上', (scheme, fg, bg) => {
     const { colors } = themeOf(scheme);
     expect(contrast(colors[fg], colors[bg])).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('色の部品の見やすさ（U12-4、3.10.4）', () => {
+  // ステージの5色とグラフの2色を、カードの色（surface）の上で見分けられること（WCAG 1.4.11 の目安 3:1）
+  const PARTS = [
+    'stageDeep',
+    'stageLight',
+    'stageRem',
+    'stageAwake',
+    'stageUnspecified',
+    'chartBar',
+    'chartBand',
+  ] as const;
+  const PART_CASES = (['light', 'dark'] as const).flatMap((scheme) =>
+    PARTS.map((part) => [scheme, part] as const),
+  );
+
+  it('組み合わせはライト・ダークで14組', () => {
+    expect(PART_CASES).toHaveLength(14);
+  });
+
+  it.each(PART_CASES)('T230 %s の %s と surface のコントラスト比が 3 以上', (scheme, part) => {
+    const { colors } = themeOf(scheme);
+    expect(contrast(colors[part], colors.surface)).toBeGreaterThanOrEqual(3);
   });
 });
 

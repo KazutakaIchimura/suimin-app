@@ -38,11 +38,11 @@ const LIGHT: AppTheme = {
     danger: '#C62845',
     chartBar: '#4F5BD5',
     chartBand: '#8E7CC3',
-    stageDeep: '#3B4BC8',
-    stageLight: '#7C8CF0',
-    stageRem: '#B07CE8',
-    stageAwake: '#F0A35E',
-    stageUnspecified: '#A3A8BF',
+    stageDeep: '#2E3A9E',
+    stageLight: '#6F86E8',
+    stageRem: '#138A7E',
+    stageAwake: '#C76A12',
+    stageUnspecified: '#868BA3',
   },
 };
 
@@ -60,11 +60,11 @@ const DARK: AppTheme = {
     danger: '#FF7A8A',
     chartBar: '#8FA2FF',
     chartBand: '#B9A6F0',
-    stageDeep: '#5C6CFF',
-    stageLight: '#9AA8FF',
-    stageRem: '#C79BFF',
+    stageDeep: '#6272F5',
+    stageLight: '#B3C0FF',
+    stageRem: '#3FC9B6',
     stageAwake: '#FFB877',
-    stageUnspecified: '#7A809E',
+    stageUnspecified: '#8C92B0',
   },
 };
 
