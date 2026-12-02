@@ -4,19 +4,11 @@
 
 ## 技術スタック
 
-- フレームワーク：Expo SDK 58（React Native）＋ TypeScript。iOS・Android 両対応
-- 画面遷移：`expo-router`
-- 状態管理：Zustand
 - ヘルスケア連携（読み取りのみ）：iOS は `@kingstinct/react-native-healthkit`、Android は `react-native-health-connect`
-- 端末内DB：`expo-sqlite` ＋ Drizzle ORM（マイグレーションは `drizzle-kit` で生成）
 - アラーム：`react-native-alarm-scheduler`（OS の本物のアラーム。iOS は AlarmKit で iOS 26 以上が必要、Android は `AlarmManager.setAlarmClock`）。ライブラリを呼ぶのはリポジトリ層の1ファイルだけにする（作者が1人のライブラリなので、差し替えられるようにする）
-- 時刻の入力：`@react-native-community/datetimepicker`（OS の時刻ピッカー）
-- グラフ：`victory-native`
 - ログ：ライブラリは使わず、`src/lib/logger.ts` の共通ログ関数を使う
 - エラー監視：Sentry（`@sentry/react-native`）。呼ぶのは `src/lib/error-report.ts` だけにする（送る前に睡眠データを伏せる処理を1か所に集めるため）。設計は `docs/features/05_error-monitoring.md`
 - テスト：単体・中間は Jest（`jest-expo`）＋ React Native Testing Library、E2E は Maestro
-- リント・フォーマット：ESLint（`eslint-config-expo`）＋ Prettier
-- ビルド：EAS Build（クラウド）
 
 ### 実行環境の制約
 - ヘルスケア連携を使うため、標準の Expo Go アプリでは動かない。動作確認には専用の開発ビルド（development build）が要る
@@ -30,23 +22,13 @@
 ## ディレクトリ構成
 
 - `DESIGN.md` — デザインの決まり（主題・配色・文字・余白・角丸・部品の一覧）
-- `.claude/rules/` — 開発ルール。作業前に該当ファイルを読むこと
 - `docs/prompt/` — プロンプトテンプレ。関係ないので、一切読まないこと。
 - `docs/features/` — 機能ごとの設計書。1機能1ファイル（例：`01_login.md`）で、要件・設計・タスクを1枚にまとめる
 - `docs/pr/` — PR本文の下書き（create-pr スキルが作成し、投稿前に人間が承認する。`.gitignore` で除外しており、コミットしない）
 - `src/app/` — expo-router の画面ルート（URLに対応するファイル）。features の画面を呼ぶだけの薄いファイルにする
-- `src/features/` — 機能ごとのコード
-- `src/lib/` — 機能横断の共通処理（ログ・DB接続など）
 - `drizzle/` — drizzle-kit が生成するマイグレーション（手で編集しない）
-- `tests/` — 単体テスト（`unit/`）、中間テスト（`integration/`）、E2Eテスト（`e2e/`、Maestro のフロー）
 
 ## 主要コマンド
-
-依存パッケージの取得
-- `npm install`
-
-開発サーバーの起動（開発ビルドを入れた端末から接続する）
-- `npx expo start`
 
 テスト実行
 - 単体・中間：`npm test`（単体だけなら `npm test -- tests/unit`）
@@ -54,10 +36,6 @@
 
 ビルド
 - 開発ビルド：`eas build --profile development --platform ios`（Android は `--platform android`）
-
-リント・型チェック
-- `npm run lint`
-- `npx tsc --noEmit`
 
 マイグレーションの生成（テーブル定義を変更したとき）
 - `npx drizzle-kit generate`
