@@ -18,7 +18,7 @@
 
 ## 2. 配色
 
-値は `src/lib/ui/app-theme.ts`。OS のライト・ダークの設定に合わせて切り替える。画面の部品は役割の名前（`colors.text` など）で色を使い、`#xxxxxx` を直接書かない。
+値は `src/lib/ui/app-theme.ts`。ライト・ダークは、設定のタブ（「画面の色」）で「端末の設定に合わせる」（既定）・「常にダーク」・「常にライト」から選ぶ。選んだ値はアプリの中だけに効き（`Appearance.setColorScheme`。呼ぶのは `src/features/app-settings/app-settings-color-scheme-provider.tsx` だけ）、端末の設定と他のアプリは変えない。画面の部品は `useAppTheme` で今の配色を受け取るだけで、選んだ値を直接読まない。画面の部品は役割の名前（`colors.text` など）で色を使い、`#xxxxxx` を直接書かない。
 
 | 役割 | ライト | ダーク | 使う場所 |
 | --- | --- | --- | --- |

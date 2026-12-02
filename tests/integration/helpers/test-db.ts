@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import * as appSettingsSchema from '@/features/app-settings/app-settings.schema';
 import * as sleepRecordSchema from '@/features/sleep-record/sleep-record.schema';
 
 const MIGRATIONS_FOLDER = path.resolve(__dirname, '../../../drizzle');
@@ -28,7 +29,10 @@ function open(file: string) {
   const sqlite = new Database(file);
   // DB 接続（src/lib/db.ts）と同じく外部キーを効かせる
   sqlite.pragma('foreign_keys = ON');
-  return { sqlite, db: drizzle(sqlite, { schema: { ...sleepRecordSchema } }) };
+  return {
+    sqlite,
+    db: drizzle(sqlite, { schema: { ...sleepRecordSchema, ...appSettingsSchema } }),
+  };
 }
 
 export function createTestDb(options: { migrate?: boolean } = {}): TestDb {

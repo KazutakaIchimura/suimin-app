@@ -30,6 +30,8 @@ export function warmUpApp(): void {
     require('@/app/(chart)/chart');
     require('@/app/(alarm)/_layout');
     require('@/app/(alarm)/alarm');
+    require('@/app/(settings)/_layout');
+    require('@/app/(settings)/settings');
   });
 }
 
