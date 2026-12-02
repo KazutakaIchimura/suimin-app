@@ -40,6 +40,10 @@
 | `stageUnspecified` | `#A3A8BF` | `#7A809E` | ステージ「不明」 |
 
 - 文字に使う組み合わせは、ライト・ダークとも WCAG AA（コントラスト比 4.5:1 以上）にする（設計書 04 のテスト U12-2 で確かめる）
+- 色の直書きは ESLint（`eslint.config.js` の `no-restricted-syntax`）でエラーにする。対象は `src/**/*.{ts,tsx}` で、`src/lib/ui/app-theme.ts` だけを除く
+  - 文字列が `#` ＋ 16進 3・4・6・8桁だけのもの、`rgb(`・`rgba(`・`hsl(`・`hsla(` で始まるもの（大文字・小文字を区別しない）
+  - テンプレート文字列の固定の部分に、`#` ＋ 16進 3・4・6・8桁、または `rgb(`・`rgba(`・`hsl(`・`hsla(` を含むもの
+  - 色の名前（`'transparent'` など）は止めない
 
 ## 3. 文字
 
