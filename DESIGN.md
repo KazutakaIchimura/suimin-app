@@ -26,7 +26,7 @@
 | `surface` | `#FFFFFF` | `#1A2147` | カード・ヘッダー |
 | `surfaceMuted` | `#ECEEF7` | `#232B57` | 選んでいない切り替えボタン・横棒の下地・昼寝のラベル |
 | `border` | `#DDE1EE` | `#2C3566` | カードの線・区切り |
-| `text` | `#1B1F3B` | `#E8EAF6` | 本文・数字 |
+| `text` | `#1B1F3B` | `#D3D7EA` | 本文・数字 |
 | `textMuted` | `#5A6080` | `#A9AFD1` | 補足・小さな見出し・目盛り |
 | `primary` | `#4F5BD5` | `#8FA2FF` | 差し色・選んだタブ・ボタン |
 | `onPrimary` | `#FFFFFF` | `#0E1330` | `primary` の上の文字 |

@@ -8,7 +8,7 @@ const DARK = {
   surface: '#1A2147',
   surfaceMuted: '#232B57',
   border: '#2C3566',
-  text: '#E8EAF6',
+  text: '#D3D7EA',
   textMuted: '#A9AFD1',
   primary: '#8FA2FF',
   onPrimary: '#0E1330',
@@ -124,7 +124,7 @@ describe('navigationThemeOf', () => {
       primary: '#8FA2FF',
       background: '#0E1330',
       card: '#1A2147',
-      text: '#E8EAF6',
+      text: '#D3D7EA',
       border: '#2C3566',
       notification: '#FF7A8A',
     });
