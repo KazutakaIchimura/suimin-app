@@ -1,7 +1,7 @@
 ---
 name: edge-case-reviewer
 description: 実装の差分の異常系・境界値の抜けを検査する
-model: opus
+model: sonnet
 tools: Read, Grep, Glob, Bash
 ---
 
