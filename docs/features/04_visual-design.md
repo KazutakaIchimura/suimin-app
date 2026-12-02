@@ -341,7 +341,7 @@
   - `src/features/app-settings/app-settings.store.ts`（Zustand）：今の選択 `colorScheme`、`loadFailed`、`saveFailed`、`load()`（起動時に1回。失敗したら `'auto'` と `loadFailed: true`）、`select(value)`（今選んでいる値と同じでも保存し直す（保存に失敗したあと、同じ項目を押してもう一度試せるようにするため）。保存に成功したら `colorScheme` を変え、`saveFailed: false`・`loadFailed: false` にする（保存できた値が今の設定なので、読み込みの失敗の案内は消す）。失敗したら `colorScheme`・`loadFailed` は変えず `saveFailed: true`）。設定の画面と起動の部品の両方が使うので store にする
   - `src/features/app-settings/app-settings-color-scheme-provider.tsx`：起動時に `load()` を呼び、store の `colorScheme` を `Appearance.setColorScheme` に渡す（変わるたび）。`Appearance.setColorScheme` を呼ぶのはこのファイルだけ。最初に適用するまで子を描かない（OS の配色の画面が一瞬出ないように）。作り方：最初の描画では子を描かず `null` を返す。`useEffect` で `load()`（DB の読み取りは同期関数）を呼び、続けて読んだ値で `Appearance.setColorScheme` を呼んでから、適用済みの状態にして子を描く。そのため最初の画面（一覧）の描画は、必ず最初の `Appearance.setColorScheme` のあとになる（I16-3）。待つのは描画1回分
   - `src/features/app-settings/use-app-settings.ts`：画面用のフック。store の値と `select` を返す
-  - `src/features/app-settings/app-settings-screen.tsx`：上の画面。表示と操作の受け付けだけ
+  - `src/features/app-settings/app-settings-screen.tsx`：上の画面。表示と操作の受け付けだけ。外枠に `testID` `app-settings-screen` を付ける
   - `src/lib/db.ts`：`app-settings.schema.ts` をスキーマに足す。`drizzle/`：`npx drizzle-kit generate` で新しいマイグレーションを作る（手で書かない）
   - `src/app/_layout.tsx`：`MigrationGate` の直下（`SleepRecordSyncProvider`・`SmartAlarmHandoffProvider` より外側）に `AppSettingsColorSchemeProvider` を置く（描画するだけ）。適用するまで同期・アプリを開いた理由の部品も描かないので、DB を使う起動の処理はすべて配色の適用のあとに始まる。`MigrationGate` の失敗の表示（DB の準備の失敗）は設定を読めないので、今のまま OS の配色で出す
 - ログ：設定の読み込み・保存の失敗は `logger.error`（`appSettings.loadColorScheme`・`appSettings.saveColorScheme`、`requestId` と `err`）。選んだ値は健康情報ではないが、成功はログに出さない（logging.md のルール5）
@@ -351,7 +351,7 @@
 - `src/**/*.{ts,tsx}` で、`src/lib/ui/app-theme.ts` を除き、`no-restricted-syntax` で次をエラーにする
   - 文字列が `#` ＋ 16進 3・4・6・8桁だけのもの（例 `'#fff'`、`'#4F5BD5'`）
   - 文字列が `rgb(`・`rgba(`・`hsl(`・`hsla(` で始まるもの（大文字・小文字を区別しない）
-  - テンプレート文字列の固定の部分（`TemplateElement`）に `#` ＋ 16進 3〜8桁（正規表現 `#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b`。文字列と同じく 3・4・6・8桁）、または `rgb(`・`rgba(`・`hsl(`・`hsla(` を含むもの（文字列とは違い「含む」で判定する。`` `1px solid #fff` `` のような書き方を見つけるため）
+  - テンプレート文字列の固定の部分（`TemplateElement`）に `#` ＋ 16進 3〜8桁（正規表現 `#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b`。文字列と同じく 3・4・6・8桁）、または `rgb(`・`rgba(`・`hsl(`・`hsla(` を含むもの（大文字・小文字を区別しない。文字列とは違い「含む」で判定する。`` `1px solid #fff` `` のような書き方を見つけるため）
 - 色の名前（`'transparent'` など）と余白の数字は禁止しない。余白・角丸の数字を画面に直接書かない決まり（CLAUDE.md）は、ESLint では止めず、人の目のレビュー（ai-review の impl）で守る（2026-12-02 人間が了承。押せる範囲 44 など定数にしない数字と見分けられないため）
 - テンプレート文字列で、16進の文字だけでできた語（例 `` `#face` ``）も色として検出される。画面の文字に `#` ＋英字を書くことはないので受け入れる
 - `eslint-config-expo` がすでに `no-restricted-syntax` を設定しているときは、上書きで消えないよう、その設定も並べる（実装のときに確かめる）
@@ -469,7 +469,7 @@
   - I14-5 グラフの描画の部品（`SleepRecordChartCanvas`。差し替えないアプリの部品）が受け取る棒・帯の色の props が、配色の `chartBar`・`chartBand` になる（ダークの設定ではダークの値）。確かめ方は 02 の I6-11 と同じく、描画された要素から Fiber をたどって部品の props を読む（`sleep-record-chart-screen.test.tsx` の `propsOf`）。`victory-native`・Skia の差し替え（何も描かない）は変えない。描画の部品の中で色が `Bar`・`Rect` に渡ることは、Jest では描かないため実機で見る（3.9）
   - I14-6 一覧に「週・月の推移」ボタンが出ない（読み込み中・連携の案内あり・睡眠0件・行あり・一覧の読み取りの失敗のどれでも）
   - I14-7 共通の部品：ボタンと押せるカードは、押すと `onPress` が呼ばれ、役割が `button`。`disabled` のときは押しても `onPress` が呼ばれず、読み上げの状態が `disabled`
-- （3.10）I17 一覧の昨夜のカード（`sleep-record-list-screen.test.tsx` に足す。`renderRouter` で `/` を開く）
+- （3.10）I17 一覧の昨夜のカード（`sleep-record-list-screen.test.tsx` に足す。`renderRouter` で `/` を開く。I17-7・I17-7b だけは、01 の T162 と同じく一覧の画面の部品を直接描画する（同期の部品を通さず、同期が DB に書いて失敗することがないため））
   - I17-1 今が 11/25 12:00 で、シード S の 11/25 の主睡眠があるとき：`testID` `sleep-record-last-night` のカードの読み上げの文字が「昨夜 ＜主睡眠の睡眠時間＞ ＜就寝〜起床＞」（詳細の画面の大きな数字・時刻と同じ文字）。役割は `button`。ステージの横棒の区間（`sleep-record-stage-segment-<ステージ>`）がカードの中に4つ（深い・浅い・REM・覚醒の順）
   - I17-2 I17-1 のカードを押すと `/sleep/2026-11-25` へ移る
   - I17-3 今朝の分がない（今が 11/26 12:00。11/26 の睡眠はない）：カードの読み上げの文字が「昨夜 今朝の睡眠はまだ届いていません。リングのアプリで同期したあと、下に引いて更新してください」と完全に一致し、役割 `button` ではない（押しても移らない）。11/25 の数字はカードに出ない
@@ -478,10 +478,10 @@
   - I17-5 昼寝がある日が今日：カードの睡眠時間は主睡眠だけ（行の合計とは違う文字）
   - I17-6 睡眠が1件もない：カードを出さない（`sleep-record-last-night` がない）。今の連携・データなしの案内は今のまま
   - I17-7 一覧の読み取りの失敗（テスト用DBを閉じる）：カードを出さず、今の「睡眠データを読み込めませんでした」と「再試行」が出る
-  - I17-7b 要約は読めて今日の詳細だけが読めない（今が 11/25 12:00。ヘルスケアの偽物はシード S と同じ睡眠だけを返し、同期で新しく書く行がない状態にする（同期がステージのテーブルに書こうとして失敗し、ログと表示がずれないようにするため。同期の状態は既存の読み取りの失敗のテストと同じ作り方にそろえる）。起動の前にテスト用DBの `sqlite` で `DROP TABLE sleep_stages` する。要約はセッションのテーブルだけを読み、詳細はステージのテーブルも読むため）：カードを出さず、「睡眠データを読み込めませんでした」と「再試行」が出て、日ごとの行も出ない。`logger.error` は `sleepRecord.loadDetail` が1回で、`sleepRecord.loadList` は出ない
+  - I17-7b 要約は読めて今日の詳細だけが読めない（今が 11/25 12:00。一覧の画面の部品を直接描画するので同期は動かない。描画の前にテスト用DBの `sqlite` で `DROP TABLE sleep_stages` する。要約はセッションのテーブルだけを読み、詳細はステージのテーブルも読むため）：カードを出さず、「睡眠データを読み込めませんでした」と「再試行」が出て、日ごとの行も出ない。`logger.error` は `sleepRecord.loadDetail` が1回で、`sleepRecord.loadList` は出ない
   - I17-8 日付の境目：今が 11/25 23:59 で 11/25 の睡眠があるとき「昨夜」のカード（I17-1 の文字）。時計を 11/26 0:00 に進めて別のタブへ移って戻ると、「今朝の睡眠はまだ届いていません」に変わる
   - I17-9 同期で今日の睡眠が届く：最初は「まだ届いていません」、ヘルスケアの偽物に今日の睡眠を足して下に引いて更新すると、カードに今日の睡眠時間が出る（版番号が上がったときの読み直し）
-  - I17-10 アラームの入口は、カードが「出ない（読み込み中）」から「出る」に変わっても作り直されない（入口の読み取り（アラームのライブラリの偽物の `getAlarmOccurrencesAsync`）が起動時の1回のまま）
+  - I17-10 アラームの入口は、カードが「出ない」（睡眠0件。一覧の行の読み取りは描画の中で終わるので、行の「読み込み中」の状態はない）から「出る」（同期で睡眠が届く）に変わっても作り直されない（入口の読み取り（アラームのライブラリの偽物の `getAlarmOccurrencesAsync`）が起動時の1回のまま）
 - （3.10）I16 配色の設定（新規 `tests/integration/features/app-settings/app-settings-screen.test.tsx`。`renderRouter` で実際の `src/app/` を読み込み、`router.navigate('/settings')` で開く。`Appearance.setColorScheme` は差し替えず、`jest.spyOn` で呼ばれた引数を記録するだけにする（本物のまま呼ぶ。Jest の React Native ではネイティブの Appearance がなく、本物の `setColorScheme` は何もしないため、モックの扱いにならない。渡したあとの画面の色は実機で確かめる（3.10.10））
   - I16-1 行がない（初めての起動）：起動時に `Appearance.setColorScheme('auto')` が1回呼ばれる。設定の画面で「端末の設定に合わせる」が選択中（`selected`）、ほかの2つは選択中でない
   - I16-2 「常にダーク」を押す：DB の `app_settings` の `color_scheme` が `'dark'` になり、`Appearance.setColorScheme('dark')` が呼ばれ、「常にダーク」が選択中になる。続けて「常にライト」→ `'light'`、「端末の設定に合わせる」→ `'auto'`（DB の行は1行のまま）
@@ -732,6 +732,120 @@
 | T101 | シード「14日分」・アラームなし | `alarm-flow.yaml`・`alarm-ring.yaml`（入口は `id: smart-alarm-entry` で待って押す。一覧へは `tapOn: 記録`）、`subflows/clear-alarm.yaml`（同じ直し） | 03 の E5・E6 の期待のまま通る（タブのラベル・ヘッダーの「アラーム」に当たらない）。直した経路で確かめること：`tapOn: 記録` のあと一覧の入口（`id: smart-alarm-entry`）に設定した時刻（`'アラーム.* ${output.time}'`）が出る。解除のあと `tapOn: 記録` で入口が「アラーム 未設定」に戻る。`alarm-ring.yaml` の `assertVisible: '次のアラーム .*（スヌーズ）'` は、読み上げの文字を1つの要素にまとめる（3.4）ので今の文字のまま当たる。当たらなければ `id` で探して文字を確かめる形に直す（3.6） | E5・E6 |
 | T102 | （フローではない） | `seed/README.md` の E4 の説明を直す | 「タブの『推移』を開き」になっている | E4 |
 
+### 3.10 の修正（手順9〜19）
+- 番号は T200 から、手順ごとに区切りを空ける（T200 台：手順9〜11、T210 台：手順12、T220 台：手順13、T230 台：手順14、T240 台：手順15、T250〜T269：手順16、T270〜T289：手順17、T290 台：E2E）
+- 共通の前提（3.10 で足すもの。上の共通の前提はそのまま使う）
+  - 配色の値は、3.10 の手順13〜15 を終えたものから 3.10.4 の表の新しい値、終えていないものは 3.2 の表の値
+  - 昨夜のカード（I17）は、`testID` `sleep-record-last-night` の要素を `getByTestId` で取り、その要素の読み上げの文字（`accessibilityLabel`）を完全一致で確かめる（3.10.5）。カードの中の横棒の区間は `within` で囲み、`includeHiddenElements: true` で探す（詳細の T084〜T090 と同じく、区間は読み上げの対象外のため）
+  - シード S の 11/25 の主睡眠は、睡眠時間「7時間12分」・時刻「23:14〜6:46」（01 の詳細の既存のテストと同じ）。11/25 は昼寝 30分もあり、一覧の行の合計は「7時間42分」
+  - 一覧が出る項目の前提は、01 のシード S の一覧のテスト（`sleep-record-list-screen.test.tsx` の `expectSList`）と同じ（許可あり、ヘルスケアの偽物はシード S と同じ睡眠を返す）。テスト専用の睡眠を入れる項目は、上の共通の前提の T088〜T090 と同じく、ヘルスケアの偽物が DB と同じ睡眠を返す作りにする
+  - 一覧の読み取りの失敗（T262・T263）は、01 の T162 と同じく、ルーターを通さず一覧の画面の部品（`SleepRecordListScreen`）を直接描画する（同期の部品を通さないので、同期が DB に書いて失敗することがない）
+  - 配色の設定（I16）は `renderRouter` で実際の `src/app/` を読み込む。`Appearance.setColorScheme` は、`loadApp` で読み込み直した `react-native` の `Appearance` に `jest.spyOn` を付けて、呼ばれた引数を記録する（差し替えない。3.10.6・5 の I16）
+  - ログは 01 の `capture-logs.ts` の `named(<名前>)` で数える
+  - 設定の画面の文字・ボタンは、画面の部品の外枠の `testID` `app-settings-screen` を `within` で囲んで探す（一度開いたタブの画面は残るため。3.1）
+  - 「`DROP TABLE app_settings`」「`DROP TABLE sleep_stages`」は、テスト用DBの `sqlite.exec` で行う。「`app_settings` を作り直す」は、`drizzle/` の `app_settings` のマイグレーションの SQL と同じ `CREATE TABLE` を `sqlite.exec` で流す
+
+### 手順9〜11 余白・角丸の定数と画面の置き換え
+| ID | 前提 | 操作 | 期待結果 | 対応 |
+| --- | --- | --- | --- | --- |
+| T200 | （テストを書く項目ではなく、手順9・10 のあとの確認）`app-sizes.ts` を作り、共通の部品・`migration-gate.tsx` を置き換え、`tick` を足す | `npm test`、`npm run lint`、`npx tsc --noEmit` | 既存の全件が成功のまま（件数も変わらない）。lint・型チェックが通る。3.10.8 のこの手順の分を `DESIGN.md` に反映した（コミットに含める） | 3.10.2・3.10.3・5 のテストの対象外 |
+| T201 | （テストを書く項目ではなく、手順11 の各画面のあとの確認）推移 → 一覧 → 詳細と横棒 → アラームの順に1画面ずつ置き換える | 画面ごとに `npm test`、`npm run lint`、`npx tsc --noEmit` | 既存の全件が成功のまま（平均のカードは読み上げの文字で探しているので変わらない。4）。通らなかったテストがあれば、直した内容をこの行の後ろに追記する | 4・5 のテストの対象外 |
+| T202 | （テストを書く項目ではなく、手順11 のあとの確認） | `grep` で、置き換えたファイルに 3.10.2 の「定数にしないもの」以外の余白・角丸の数字（`padding`・`margin`・`gap`・`borderRadius` に数字）が残っていないかを探す | 残っていない。寄せた箇所（6 → 8、20 → 24、5・6 → 8）を一覧にして、この行の後ろに追記する（人間への報告に使う） | 3.10.2 |
+
+### 手順12 ESLint（単体）：`tests/unit/eslint.config.test.ts`（新規、`@jest-environment node`）
+- ESLint の `ESLint` クラスに、リポジトリの `eslint.config.js` をそのまま読み込ませ、`lintText(コード, { filePath })` の結果の `messages` を見る。「エラーが1つ」は、`ruleId` が `no-restricted-syntax` で `severity` 2 のメッセージがちょうど1つで、文言が「色は src/lib/ui/app-theme.ts の配色の役割を使う（DESIGN.md）」であること。各コードは `const c = <値>;` の1行（JSX の属性だけは `<View color="#fff" />` を返す部品）。どの項目も、`messages` に `fatal: true`（構文エラー）のメッセージが1つもないことを先に確かめる（構文エラーだと何も検査されずに「0件」が通ってしまうため）。`eslint-config-expo` は `no-restricted-syntax` を設定していない（2026-12-02 に `calculateConfigForFile` で確かめた）ので、残すべき既存の禁止はない（3.10.7 の最後の項目は該当なし）
+| ID | 前提 | 操作 | 期待結果 | 対応 |
+| --- | --- | --- | --- | --- |
+| T210 | `filePath` は `src/features/sleep-record/x.tsx` | `'#fff'`・`'#ffff'`・`'#4F5BD5'`・`'#4F5BD580'`・`'rgb(0, 0, 0)'`・`'RGB(0,0,0)'`・`'rgba(0,0,0,0.5)'`・`'RGBA(0,0,0,0.5)'`・`'hsl(0, 0%, 0%)'`・`'hsla(0, 0%, 0%, 0.5)'`・`'HSL(0,0%,0%)'`・`'HSLA(0,0%,0%,0.5)'`・`` `1px solid #fff` ``・`` `rgb(0, 0, 0)` ``・`` `1px solid #ffff` ``・`` `1px solid #4F5BD5` ``・`` `1px solid #4F5BD580` ``・`` `x rgba(0,0,0,0.5)` ``・`` `x RGBA(0,0,0,0.5)` ``・`` `x hsl(0, 0%, 0%)` ``・`` `x hsla(0,0%,0%,0.5)` ``・`` `RGB(0,0,0)` ``（テンプレートでも大文字・小文字を区別しない。3.10.7）・JSX の属性 `color="#fff"` を1つずつ（`it.each`）lint する | それぞれエラーが1つ | U17-1 |
+| T211 | `filePath` は `src/features/sleep-record/x.ts`（`.ts`） | `'#fff'` を lint する | エラーが1つ | U17-1 |
+| T212 | T210 のコードのうち JSX の属性を除く22（`app-theme.ts` は `.ts` で JSX を書けないため） | `filePath` を `src/lib/ui/app-theme.ts` にして lint する | `no-restricted-syntax` のメッセージが0（例外の内側） （今の作りでも通る。Red にならない。実装のあとも変わらないことを守るテスト） | U17-2 |
+| T213 | T210 の23のコード | `filePath` を `src/lib/ui/app-card.tsx` にして lint する | それぞれエラーが1つ（例外は1ファイルだけで、同じフォルダは対象） | U17-2 |
+| T214 | `filePath` は `src/features/sleep-record/x.tsx` | `'#12'`（2桁）・`'#12345'`（5桁）・`'#1234567'`（7桁）・`'#ggg'`（16進でない）・`'transparent'`・`padding: 16` のオブジェクト・`'見出し #1'`・`` `見出し #1` ``・`` `#12345` ``（テンプレートの5桁）・`` `#${n}` ``・`'#123456789'`（9桁）・`` `#1234567` ``（テンプレートの7桁）・`` `#abcg` ``・`` `#ffffx` ``（16進の後ろに語の文字が続く）・`` `#123456789` ``（テンプレートの9桁）・`'rgb'`・`'rgbValue'`・`'hsla'`（後ろに `(` が来ない）・`'1px solid #fff'`・`'1px solid rgb(0,0,0)'`（普通の文字列は「だけ」「始まる」で判定するので、途中に含むものは止めない。3.10.7）を1つずつ（`it.each`）lint する | `no-restricted-syntax` のメッセージが0 （今の作りでも通る。Red にならない。実装のあとも変わらないことを守るテスト） | U17-3 |
+| T217 | なし | `'#fff'` を、`filePath` を `tests/x.ts`・`eslint.config.js`・`tools/x.ts` にして lint する（`it.each`） | `no-restricted-syntax` のメッセージが0（対象は `src/**/*.{ts,tsx}` だけ）。あわせて、そのファイルが ESLint に無視されていない（`isPathIgnored` が false で、`messages` に「File ignored」の警告がない）ことを確かめる（無視されていると何も検査されずに0件になるため） （今の作りでも通る。Red にならない。実装のあとも変わらないことを守るテスト） | U17-2（3.10.7 の対象の範囲） |
+| T215 | `filePath` は `src/features/sleep-record/x.tsx` | `console.log(1);` を lint する | `no-console` のエラーが1つ（色の禁止を足しても既存のルールが消えない）。（今の作りでも通る。Red にならない。設定を足したあとも変わらないことを守るテスト） | U17-4 |
+| T216 | （テストを書く項目ではなく、手順12 のあとの確認） | `npm run lint` | `src/` のエラーが0（手順11 までで色の直書きが残っていない。残っていれば `app-theme.ts` の役割に直す）。3.10.8 のこの手順の分を `DESIGN.md` に反映した（コミットに含める） | 3.10.7 |
+
+### 手順13 案B（ダークの文字）
+| ID | 前提 | 操作 | 期待結果 | 対応 |
+| --- | --- | --- | --- | --- |
+| T220 | （既存の T010・T015 の期待値を直す）T010 の期待するダークの16の値の `text` と、T015 の期待する `text` を `#D3D7EA` にする | `npm test -- tests/unit/lib/ui/app-theme.test.ts` → `app-theme.ts` のダークの `text` を `#D3D7EA` にする | 直した直後は T010・T015 が落ちる（Red）。`app-theme.ts` を直すと T010・T015 が通り、T013（U12-2 の文字の組み合わせ24組）も通ったまま。3.10.8 のこの手順の分を `DESIGN.md` に反映した（コミットに含める） | 4・U12-2 |
+
+### 手順14 案A（ステージの色と横棒）
+| ID | 前提 | 操作 | 期待結果 | 対応 |
+| --- | --- | --- | --- | --- |
+| T230 | なし（`app-theme.test.ts` に足す） | ライト・ダークそれぞれで、`stageDeep`・`stageLight`・`stageRem`・`stageAwake`・`stageUnspecified`・`chartBar`・`chartBand` と `surface` のコントラスト比を、T012 の計算の補助関数で計算する（`it.each` で14組） | すべて 3 以上。今の値ではライトの `stageAwake`（2.08）・`stageUnspecified`（2.36）の2組が落ちる（Red）。ほかの12組は今の値でも通る（Red にならない。値を変えたあとも 3 を割らないことを守る） | U12-4 |
+| T231 | （既存の T010・T011 の期待値を直す）T010・T011 の期待するステージの5色を、3.10.4 の新しい値（ライト `#2E3A9E`・`#6F86E8`・`#138A7E`・`#C76A12`・`#868BA3`、ダーク `#6272F5`・`#B3C0FF`・`#3FC9B6`・`#FFB877`・`#8C92B0`）にする | `npm test -- tests/unit/lib/ui/app-theme.test.ts` → `app-theme.ts` のステージの5色を変える | 直した直後は T010・T011 が落ちる（Red）。`app-theme.ts` を直すと、T010・T011・T230 の14組がすべて通る（新しい値の最小はライト 3.36、ダーク 3.88） | 4・U12-4 |
+| T232 | （テストを書く項目ではなく、横棒のすき間と下地を直したあとの確認） | `npm test` | 詳細の横棒の区間の既存のテスト（T084〜T090。区間の数・順・`testID`）が通ったまま。すき間・下地の見た目はスタイルなので確かめず、3.10.10 の実機で見る。3.10.8 のこの手順の分を `DESIGN.md` に反映した（コミットに含める） | 5 のテストの対象外 |
+
+### 手順15 案C（琥珀色の差し色・グラフの棒）
+| ID | 前提 | 操作 | 期待結果 | 対応 |
+| --- | --- | --- | --- | --- |
+| T240 | （既存の T010・T011・T014・T015 の期待値を直す）`primary`・`chartBar` を、ライト `#9A5800`、ダーク `#FFB84D` にする（T014・T015 はナビゲーションの配色の `primary`） | `npm test -- tests/unit/lib/ui/app-theme.test.ts` → `app-theme.ts` の `primary`・`chartBar` を変える | 直した直後は T010・T011・T014・T015 が落ちる（Red）。`app-theme.ts` を直すと通り、T013（U12-2。新しい値の最小はライト 4.81、ダーク 6.21）と T230（U12-4）も通ったまま | 4・U12-2・U12-4 |
+| T241 | （既存の T093・T094 の期待値を直す）`barColor` の期待を、T093（ライト）は `#9A5800`、T094（ダーク）は `#FFB84D` にする（`bandColor` は今のまま） | 手順15 は1つの流れで行う：T240 の期待値の修正 → T241 の期待値の修正 → 両方のテストを流して Red を確かめる → `app-theme.ts` を直す | 直した直後は T093・T094 が落ちる（Red）。T240 で `app-theme.ts` を直すと通る。3.10.8 のこの手順の分を `DESIGN.md` に反映した（コミットに含める） | 4・I14-5 |
+
+### 手順16 案E（昨夜のカード）
+内訳の整形（単体）：`tests/unit/features/sleep-record/sleep-record-format.service.test.ts`（既存に足す）
+| ID | 前提 | 操作 | 期待結果 | 対応 |
+| --- | --- | --- | --- | --- |
+| T250 | なし | `formatBreakdown([{ stage: 'deep', minutes: 90, percent: 20 }, { stage: 'light', minutes: 280, percent: 62 }, { stage: 'rem', minutes: 62, percent: 14 }, { stage: 'awake', minutes: 20, percent: 4 }])`（シード S の 11/25。01 の `DayDetail` の内訳の行 `StageBreakdownRow` の形） | `{ stage, label, minutes }` の4行が受け取った順で、`label` が「深い 1時間30分 20%」「浅い 4時間40分 62%」「REM 1時間2分 14%」「覚醒 20分 4%」と完全に一致し、`minutes` が 90・280・62・20（`toEqual` で `stage`・`label`・`minutes` の3つの欄すべてを完全に一致で比べる） | U16-1 |
+| T253 | なし | `formatBreakdown([{ stage: 'light', minutes: 238, percent: 99 }, { stage: 'awake', minutes: 1, percent: 0 }])`（01 の T057 の結果。分母に出さない REM 59秒を含むため、分の比とは違う割合） | `label` が「浅い 3時間58分 99%」「覚醒 1分 0%」（受け取った `percent` をそのまま使い、分から計算し直さない。計算し直すと 100%・0% になって落ちる）（`toEqual` で `stage`・`label`・`minutes` の3つの欄すべてを完全に一致で比べる） | U16-1 |
+| T254 | なし | `formatBreakdown([{ stage: 'unspecified', minutes: 30, percent: 100 }])` | `label` が「不明 30分 100%」（5つのステージの名前のうち、T250 にない「不明」）（`toEqual` で `stage`・`label`・`minutes` の3つの欄すべてを完全に一致で比べる） | U16-1 |
+| T249 | なし | `formatBreakdown([{ stage: 'awake', minutes: 20, percent: 4 }, { stage: 'deep', minutes: 90, percent: 20 }])`（ステージの決まった順と逆） | `label` が「覚醒 20分 4%」「深い 1時間30分 20%」の順（受け取った順のまま。並べ替えない）（`toEqual` で `stage`・`label`・`minutes` の3つの欄すべてを完全に一致で比べる） | U16-1 |
+| T251 | なし | `formatBreakdown(null)` と `formatBreakdown([])` | どちらも `null` | U16-2 |
+| T252 | （テストを書く項目ではなく、`use-sleep-record-detail.ts` を `formatBreakdown` に替えたあとの確認） | `npm test -- tests/integration/features/sleep-record/sleep-record-detail-screen.test.tsx` | 詳細の既存のテスト（内訳の行・横棒の区間、T084〜T090 を含む）が全件通ったまま | U16・4 |
+
+一覧の昨夜のカード（中間）：`tests/integration/features/sleep-record/sleep-record-list-screen.test.tsx`（既存に足す）
+| ID | 前提 | 操作 | 期待結果 | 対応 |
+| --- | --- | --- | --- | --- |
+| T255 | シード S、今は既定（11/25 12:00） | `/` を開く | `sleep-record-last-night` の読み上げの文字が「昨夜 7時間12分 23:14〜6:46」と完全に一致し、役割が `button`。その中（`within`）に横棒の区間が `sleep-record-stage-segment-deep`・`-light`・`-rem`・`-awake` の順に4つ。カードの中に内訳の文字（「深い 1時間30分 20%」など）は出ない（3.10.5。内訳は詳細で見る） | I17-1 |
+| T256 | T255 と同じ | `/` を開き、`sleep-record-last-night` を押す | URL が `/sleep/2026-11-25` になり、`within(sleep-record-detail)` に日付の見出し「11月25日（水）」が完全一致で出る | I17-2 |
+| T257 | シード S、今は 11/26 12:00（11/26 の睡眠はない） | `/` を開く | `sleep-record-last-night` の読み上げの文字が「昨夜 今朝の睡眠はまだ届いていません。リングのアプリで同期したあと、下に引いて更新してください」と完全に一致し、役割 `button` を持たない。押しても URL は `/` のまま。カードの中（`within`）に「7時間12分」「23:14〜6:46」が出ず、`sleep-record-stage-segment-` で始まる区間も1つもない | I17-3 |
+| T258 | シードは入れず、帰属日 11/25 のステージなし（`has_stages` 0）の主睡眠（就寝 11/24 23:00・起床 11/25 6:00、睡眠時間 420分）だけを SQL で入れる。今は既定 | `/` を開く | 読み上げの文字が「昨夜 7時間0分 23:00〜6:00」。カードの中に `sleep-record-stage-segment-` で始まる区間が1つもない | I17-4 |
+| T259 | シードは入れず、帰属日 11/25 の主睡眠（就寝 11/24 23:00・起床 11/25 6:00、睡眠時間 420分、`has_stages` 1 で、ステージは 23:00 からの覚醒 30秒だけ）を SQL で入れる。今は既定 | `/` を開く | 読み上げの文字が「昨夜 7時間0分 23:00〜6:00」。カードの中に区間が1つもない（1分未満のステージは内訳に出ないので `breakdown` が `[]` になり、横棒を出さない） | I17-4b |
+| T260 | シード S（11/25 は主睡眠 432分と昼寝 30分）、今は既定 | `/` を開く | カードの読み上げの文字の睡眠時間は「7時間12分」（主睡眠だけ）。一覧の 11/25 の行（`within(sleep-record-list)`）には「7時間42分」（昼寝を含む合計）が出る | I17-5 |
+| T261 | 睡眠なし（DB 空、ヘルスケアの偽物も空）、許可あり、今は既定 | `/` を開く | (a) 許可あり：01 のデータなしの案内「睡眠データがありません。許可していない場合は、設定 → ヘルスケア → データアクセスとデバイス → suimin-app で睡眠を許可してください。SOXAI アプリのヘルスケア連携も確認してください」（iOS）が完全一致で出て、`sleep-record-last-night` がない。(b) 許可を求める前（`getRequestStatusForAuthorization` が shouldRequest）：連携のボタン「ヘルスケアと連携する」が出て、`sleep-record-last-night` がない | I17-6 |
+| T262 | シード S、今は既定。テスト用DBを閉じてから、一覧の画面の部品を直接描画する（T162 の形） | 描画する → テスト用DBを開き直して「再試行」を押す | 「睡眠データを読み込めませんでした」と「再試行」が出て、`sleep-record-last-night` がない。`named('sleepRecord.loadList')` は `['error']`、`named('sleepRecord.loadDetail')` は `[]`（要約が失敗したら詳細は読まない）。再試行のあと、カード（T255 の読み上げの文字）が出る | I17-7 |
+| T263 | シード S、今は既定。`DROP TABLE sleep_stages` してから、一覧の画面の部品を直接描画する（T162 の形） | 描画する | 「睡眠データを読み込めませんでした」と「再試行」が出て、`sleep-record-last-night` がなく、日ごとの行（`sleep-record-row`）も1つもない。`named('sleepRecord.loadDetail')` は `['error']`、`named('sleepRecord.loadList')` は `[]`（要約は成功） | I17-7b |
+| T264 | シード S、今は 11/25 23:59 | `/` を開き、T255 の読み上げの文字を確かめる → 時計を 11/26 0:00 に進める → `router.navigate('/chart')` → `router.navigate('/')` | 戻ったあと、`sleep-record-last-night` の読み上げの文字が T257 の「まだ届いていません」の文字になる。境界の手前（11/25 23:59）では T255 の文字 | I17-8 |
+| T265 | シード S、今は 11/26 12:00 | `/` を開き、T257 の文字を確かめる → ヘルスケアの偽物が返す値に、帰属日 11/26 の睡眠（就寝 11/25 23:30、浅い 400分。シード S のサンプルと同じ形）を足す → 一覧を下に引いて更新する（01 の `refreshControl(app).onRefresh()`） | カードの読み上げの文字が「昨夜 6時間40分 23:30〜6:10」に変わる | I17-9 |
+| T266 | DB は空、許可あり、今は既定。ヘルスケアの偽物の睡眠の読み取り（`queryCategorySamples`）を保留（`deferred`）にする | `/` を開き、入口（`smart-alarm-entry`）が出て `sleep-record-last-night` がないことを確かめる → 保留を解いてシード S のサンプル（`sIosSamples()`）を返す → カード（T255 の読み上げの文字）が出るのを待つ | カードが出ない状態（睡眠0件。`lastNight` が `null`）から出る状態に変わる前後で、アラームの偽物の `getAlarmOccurrencesAsync` の呼ばれた回数が1回のまま（入口が作り直されていない） （一覧の行の読み取りは描画の中の同期の関数で、行の「読み込み中」の状態はない（`use-sleep-record-list.ts`）。カードが出ない状態のうち、出る状態へ変わりうるのは睡眠0件から同期で届く場合なので、それを代表にする） | I17-10 |
+| T268 | シードは入れず、帰属日 11/25 の睡眠を 11/25 13:00〜13:30（睡眠時間 30分、浅い 30分）の1件だけ SQL で入れる（前夜の分が届かず、今日の昼寝だけが同期された状態）。今は既定 | `/` を開く | カードの読み上げの文字が「昨夜 30分 13:00〜13:30」（帰属日でいちばん長い睡眠を主睡眠とする 01 の決まりのまま、昼寝が昨夜として出る。3.10.9 で受け入れた動き。判定を足したらこの項目を直す） | 3.10.9 |
+| T267 | （テストを書く項目ではなく、手順16 のあとの確認） | `npm test` | 一覧で同じ文字が2つ（カードと行）に当たって落ちる既存のテストを、`within(sleep-record-list)` で囲む形に直して全件通る（4）。直したテストの一覧をこの行の後ろに追記する。`sleep-record-last-night-card.tsx` に T202 と同じ grep をかけ、余白・角丸の数字が残っていない。3.10.8 のこの手順の分を `DESIGN.md` に反映した（コミットに含める） | 4 |
+
+### 手順17 案D（配色の設定）
+値域（中間）：`tests/integration/features/app-settings/app-settings.schema.test.ts`（新規）
+| ID | 前提 | 操作 | 期待結果 | 対応 |
+| --- | --- | --- | --- | --- |
+| T270 | マイグレーションを当てたテスト用DB（`createTestDb()`） | SQL で `INSERT INTO app_settings (id, color_scheme) VALUES (1, <値>)`（`'auto'`・`'dark'`・`'light'` を `it.each`） | `SELECT id, color_scheme FROM app_settings` が `[{ id: 1, color_scheme: <入れた値> }]` | I16-6 |
+| T271 | T270 と同じ | `(1, 'sepia')`、`(1, 'Dark')`（大文字・小文字が違う）、`(1, '')`、`(1, NULL)` を入れる（`it.each`） | どれも例外で、メッセージが `'sepia'`・`'Dark'`・`''` は `/CHECK constraint failed/`、`NULL` は `/NOT NULL constraint failed/` に一致する。テーブルは0行のまま | I16-6 |
+| T272 | T270 と同じ | (a) `(2, 'dark')` と `(0, 'dark')` を入れる（`it.each`）。(b) `(1, 'dark')` を入れたあと、もう一度 `(1, 'light')` を入れる | (a) メッセージが `/CHECK constraint failed/` の例外、テーブルは0行。(b) 2回目はメッセージが `/UNIQUE constraint failed|PRIMARY KEY/` の例外、テーブルは `[{ id: 1, color_scheme: 'dark' }]` のまま | I16-6 |
+
+配色の設定（中間）：`tests/integration/features/app-settings/app-settings-screen.test.tsx`（新規）
+| ID | 前提 | 操作 | 期待結果 | 対応 |
+| --- | --- | --- | --- | --- |
+| T275 | `app_settings` に行がない、シード S、今は既定 | `/` で起動 → `app-settings-screen` がないことを確かめる（初めて開くまで作らない。`MountOnFirstFocus`）→ `router.navigate('/settings')` | `Appearance.setColorScheme` の呼び出しが `['auto']` の1回だけ。設定の画面で「端末の設定に合わせる」のボタンが `selected`、「常にダーク」「常にライト」は `selected` でない。`named('appSettings.loadColorScheme')` が `[]`（成功はログに出さない）。見出し「画面の色」と「暗い部屋で見るときは『常にダーク』がまぶしくありません」が出る | I16-1 |
+| T276 | T275 と同じ | 設定の画面で「常にダーク」を押す → 「常にライト」を押す → 「端末の設定に合わせる」を押す | 各押下のあと、`SELECT * FROM app_settings` が1行だけで `color_scheme` が `'dark'` → `'light'` → `'auto'`。`Appearance.setColorScheme` の呼び出しの記録が、押すたびにちょうど1件ずつ増え、増えた1件が同じ値（起動時の `'auto'` に続いて `'dark'`・`'light'`・`'auto'`）。押したボタンだけが `selected`。`named('appSettings.saveColorScheme')` が `[]` | I16-2 |
+| T277 | `app_settings` に `(1, <値>)` を入れておく（`'dark'`・`'light'`・`'auto'` を `it.each`）、シード S、今は既定 | `/` で起動する。`Appearance.setColorScheme` の spy の中で、呼ばれた時点の、アラームの偽物の `getAlarmOccurrencesAsync` の呼ばれた回数と、テスト用DBの `sqlite.prepare` の記録のうち `sleep_sessions` を含む `SELECT` の数を記録する（`prepare` の spy は起動の直前に付け、テーブルを作る文などは数えない）（どちらも境界の記録。描画の結果は effect の中では読めないため、子が動き始めたかで確かめる） | `Appearance.setColorScheme` の呼び出しが `[<入れた値>]` の1回だけで、その時点ではどちらの数も 0（一覧と入口がまだ動いていない。子をすぐ描いて親の effect で呼ぶ作りでは、子の effect が先に走るので 1 以上になって落ちる）。そのあと一覧（`sleep-record-list`）が出る。設定の画面では、その値のボタン（「常にダーク」「常にライト」「端末の設定に合わせる」）が `selected` | I16-3 |
+| T278 | 行がない状態で起動して設定の画面を開いたあと、`DROP TABLE app_settings` | 「常にダーク」を押す → `app_settings` を作り直す → 「常にダーク」を押す | 1回目：「設定を保存できませんでした」が出て、「端末の設定に合わせる」が `selected` のまま、`Appearance.setColorScheme('dark')` は呼ばれていない、`named('appSettings.saveColorScheme')` が `['error']`（その1件の `entry` に `err` があり、`requestId` が文字列）、読み込みの失敗の案内「設定を読み込めなかったため、端末の設定に合わせています」は出ない（読み込みは成功しているので `loadFailed` は false のまま）。2回目：失敗のカードが消え、「常にダーク」が `selected`、`Appearance.setColorScheme('dark')` が呼ばれ、DB は `'dark'` の1行、`named('appSettings.saveColorScheme')` は `['error']` の1件のまま | I16-4 |
+| T279 | 起動の前に `DROP TABLE app_settings`、シード S、今は既定 | `/` で起動 → 一覧を確かめる → `router.navigate('/settings')` → `app_settings` を作り直す → 「常にダーク」を押す | 起動は止まらず、一覧にシード S の行（「11月25日（水）」）が出る。`Appearance.setColorScheme` の呼び出しが起動時は `[['auto']]`。`named('appSettings.loadColorScheme')` が `['error']`（その1件の `entry` に `err` があり、`requestId` が文字列）。設定の画面に「設定を読み込めなかったため、端末の設定に合わせています」が出て「端末の設定に合わせる」が `selected`。押したあとは案内が消え、「常にダーク」が `selected`、`Appearance.setColorScheme` の呼び出しの記録全体が `[['auto'], ['dark']]`、`named('appSettings.saveColorScheme')` が `[]`、DB は `[{ id: 1, color_scheme: 'dark' }]` | I16-5 |
+| T280 | T279 と同じ前提（作り直さない） | `/settings` で「常にダーク」を押す | 「設定を読み込めなかったため、端末の設定に合わせています」と「設定を保存できませんでした」の両方が出る。「端末の設定に合わせる」が `selected` のまま、`Appearance.setColorScheme` の呼び出しの記録全体が `[['auto']]`。`named('appSettings.loadColorScheme')`・`named('appSettings.saveColorScheme')` がどちらも `['error']` | I16-5b |
+| T281 | `app_settings` に `(1, 'dark')`、シード S、今は既定 | `/settings` を開く → 「常にダーク」を押す → `DROP TABLE app_settings` → 「常にダーク」を押す → `app_settings` を作り直す → 「常にダーク」を押す | 1回目：DB は `'dark'` の1行のまま、失敗のカードは出ない、`named('appSettings.saveColorScheme')` が `[]`、「常にダーク」が `selected` のまま、`Appearance.setColorScheme` の記録は起動時の `['dark']` のまま（store の値が変わらないので呼ばない。3.10.6 の「変わるたび」）。2回目：「設定を保存できませんでした」が出る（同じ値でも保存し直している）、「常にダーク」が `selected` のまま、`named('appSettings.saveColorScheme')` が `['error']`、読み込みの失敗の案内は出ない。3回目：失敗のカードが消え、「常にダーク」が `selected`、作り直したテーブルが `[{ id: 1, color_scheme: 'dark' }]` | I16-8 |
+| T282 | T275 と同じ | 「常にダーク」を押す → `router.navigate('/')` → `router.navigate('/settings')` | 戻ったあとも「常にダーク」が `selected`（`within` で設定の画面に絞る） | I16-7 |
+| T283 | （テストを書く項目ではなく、手順17 のあとの確認） | `npm test`、`npm run lint`、`npx tsc --noEmit`、`npx drizzle-kit generate`（2回目に差分が出ない） | 全件成功。起動前に DB を閉じる既存のテストで、`appSettings.loadColorScheme` のログが1件増えて落ちるものは、その分を足すか名前で絞る形に直す（4）。直したテストの一覧をこの行の後ろに追記する。`app-settings-screen.tsx` に T202 と同じ grep をかけ、余白・角丸の数字が残っていない。3.10.8 のこの手順の分を `DESIGN.md` に反映した（コミットに含める） | 4・7 |
+| T284 | （`app-settings-screen.test.tsx` に足す）マイグレーションを壊れたもの（`tests/integration/lib/migration-gate.test.tsx` の T131 と同じ `CREATE TABL broken (a);`。`@/drizzle/migrations` の差し替えで渡す） | `/` で起動する | 「データベースの準備に失敗しました」が出て、`Appearance.setColorScheme` は一度も呼ばれず、`named('appSettings.loadColorScheme')` が `[]`（`MigrationGate` の失敗のときは設定を読まず OS の配色のまま。3.10.6） （今の作りでも通る。Red にならない。実装のあとも変わらないことを守るテスト） | 3.10.6（I16 の補い） |
+
+### 手順17 E2E（Maestro、Android）：`tests/e2e/settings-flow.yaml`（新規）
+| ID | 前提 | 操作 | 期待結果 | 対応 |
+| --- | --- | --- | --- | --- |
+| T290 | シード「数日分」 | 冒頭：タブの「設定」→「端末の設定に合わせる」を押す（準備）→「常にダーク」を押す → `stopApp` → `launchApp`（`clearState` は付けない。保存が残ることを確かめるため）→ タブの「設定」→ 最後に「端末の設定に合わせる」を押す（後始末） | 押したあと「常にダーク」が選択中（`selected: true`）。起動し直したあとも「常にダーク」が選択中で、「端末の設定に合わせる」は選択中でない。後始末のあとは「端末の設定に合わせる」が選択中。色そのものは 3.10.10 の実機で見る | E7 |
+| T291 | （E2E の実行。エミュレータのある環境で行う） | `maestro test --include-tags=android tests/e2e`（既存の `sleep-flow`・`chart-flow`・`alarm-flow`・`alarm-ring`・`subflows/clear-alarm` と T290） | タブが4つ・昨夜のカードがある状態で、既存のフローが変更なしで通る。シードの最新日に昼寝があるか（昨夜のカードと行で睡眠時間が違うか）と、`sleep-flow.yaml` の `assertVisible: ${output.latestTotal}` が行に当たって通ったかを、この行の後ろに追記する。実行できなければ PR 本文にその旨を書く（7） | 4・E7 |
+
+### 手順18〜19
+| ID | 前提 | 操作 | 期待結果 | 対応 |
+| --- | --- | --- | --- | --- |
+| T295 | （テストを書く項目ではなく、手順18 の確認） | `DESIGN.md` を読む | 冒頭の「3.10 が優先する」がなく、2〜5 の値が `app-theme.ts`・`app-sizes.ts`・`app-text.tsx` と一致する（人の目で突き合わせる）。6・7 に「2026-12-02 に採用、設計書 04 の 3.10」がある | 3.10.8 |
+| T296 | （テストを書く項目ではなく、人間の確認） | 3.10.10 の項目を実機・Expo Go で見る | 結果を設計書の 3.10.10 の後ろに追記する | 3.10.10 |
+
 ## レビュー記録
 <!-- ai-review スキルが合格時に1行ずつ追記する（例：- 2026-11-18 plan 合格（1ラウンド）） -->
 - 2026-11-30 plan 合格（5ラウンド。5ラウンド目の P1 2件を直したうえで人間の判断で合格。P2 は全部直した）
@@ -739,6 +853,7 @@
 - 2026-11-30 test 合格（impl レビューの P0 で追加した T103〜T105・I14-8。4ラウンド、P1 5→4→1→2。4ラウンド目の P1 2件と P2 2件を直したうえで人間の判断で合格。P2 の AppNotice 単体の testID の項目・スヌーズの再試行の再失敗・前面復帰でのスヌーズ成功は TODO）
 - 2026-11-30 impl 合格（2ラウンド。1ラウンド目 P0 1件（アラームの結果のカードの種類）・P1 2件（詳細のアイコン、03 T119 の名前）を修正。2ラウンド目は P0・P1 0件。P2 は TODO：useRefocus が作られた時点の回数で呼ぶ、openSettings の await 後の結果への追記の競合、推移の失敗表示の testID、formatCandidate と formatCandidateParts の重複、テスト終了時の worker の後片付けの警告、expectResult の重複、推移の平均の文言・内訳の文字の組み立てを画面・フックからサービスへ、行の名前「就寝予定」の重複、import の並び。E2E の `tapOn: 記録` は最初の実行で確かめる）
 - 2026-12-02 plan 合格（3.10 の修正。3ラウンド、P1 4→3→0。要確認は人間が決めた：昼寝が昨夜に出るのを受け入れる、DESIGN.md・CLAUDE.md をこのブランチに含める（今回限り）、同じ項目を押しても保存し直す、余白の数字は人の目で守る、要件は機能の節に置く、04 の修正のまま。3ラウンド目の P2 10件は全部直した）
+- 2026-12-02 test 合格（3.10 の修正、T200〜T296。4ラウンド、P1 3→3→3→1。4ラウンド目の P1 1件・P2 9件を直したうえで人間の判断で合格。I17-10 は睡眠0件から同期で届く場合で代表させる、ESLint のテンプレート文字列も大文字・小文字を区別しない、`eslint-config-expo` に `no-restricted-syntax` はない、と決めた）
 
 ## 修正履歴
 <!-- 既存機能の修正時に1行ずつ追記する（例：- 2026-12-01 ログイン失敗時のロック回数を5回に変更） -->
