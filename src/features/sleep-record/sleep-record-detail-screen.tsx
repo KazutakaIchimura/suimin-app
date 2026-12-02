@@ -8,6 +8,7 @@ import { useSleepRecordDetail } from '@/features/sleep-record/use-sleep-record-d
 import { AppButton } from '@/lib/ui/app-button';
 import { AppCard } from '@/lib/ui/app-card';
 import { AppIcon, type IconName } from '@/lib/ui/app-icon';
+import { radius, space } from '@/lib/ui/app-sizes';
 import { AppText } from '@/lib/ui/app-text';
 import { useAppTheme } from '@/lib/ui/use-app-theme';
 
@@ -105,8 +106,8 @@ function Message({ text, icon }: { text: string; icon?: IconName }) {
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 16 },
-  content: { padding: 16, gap: 12 },
-  stageRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dot: { width: 10, height: 10, borderRadius: 5 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.lg },
+  content: { padding: space.lg, gap: space.md },
+  stageRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  dot: { width: 10, height: 10, borderRadius: radius.sm },
 });

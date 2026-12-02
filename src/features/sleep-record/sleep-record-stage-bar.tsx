@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { STAGE_COLOR_ROLE } from '@/features/sleep-record/sleep-record-stage-color';
 import type { Stage } from '@/features/sleep-record/sleep-record.types';
+import { radius } from '@/lib/ui/app-sizes';
 import { useAppTheme } from '@/lib/ui/use-app-theme';
 
 type Props = { rows: { stage: Stage; minutes: number }[] };
@@ -28,5 +29,5 @@ export function SleepRecordStageBar({ rows }: Props) {
 }
 
 const styles = StyleSheet.create({
-  bar: { height: 12, borderRadius: 6, overflow: 'hidden', flexDirection: 'row' },
+  bar: { height: 12, borderRadius: radius.sm, overflow: 'hidden', flexDirection: 'row' },
 });
