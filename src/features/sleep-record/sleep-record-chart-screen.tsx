@@ -1,11 +1,12 @@
 // グラフの画面（設計書 docs/features/02_sleep-chart.md の 3.1、04 の 3.4「推移」）。フックの状態を表示し、操作をフックに渡すだけ
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { SleepRecordChartCanvas } from '@/features/sleep-record/sleep-record-chart-canvas';
 import { useSleepRecordChart } from '@/features/sleep-record/use-sleep-record-chart';
 import { AppButton } from '@/lib/ui/app-button';
 import { AppCard } from '@/lib/ui/app-card';
 import { AppIcon } from '@/lib/ui/app-icon';
+import { space } from '@/lib/ui/app-sizes';
 import { AppText } from '@/lib/ui/app-text';
 import { useAppTheme } from '@/lib/ui/use-app-theme';
 
@@ -18,7 +19,6 @@ export function SleepRecordChartScreen() {
     useSleepRecordChart();
   const { colors } = useAppTheme();
   const background = { backgroundColor: colors.background };
-  const tick = [styles.tick, { color: colors.textMuted }];
 
   if (state.kind === 'failed') {
     return (
@@ -86,7 +86,7 @@ export function SleepRecordChartScreen() {
         </AppCard>
       ) : (
         <>
-          <View style={styles.row}>
+          <View style={styles.stats}>
             {(
               [
                 ['平均睡眠', '平均', state.average.total],
@@ -94,18 +94,19 @@ export function SleepRecordChartScreen() {
                 ['起床', '起床', state.average.wake],
               ] as const
             ).map(([name, spoken, value]) => (
-              // 小さな名前と値を1つの要素にまとめ、読み上げの文字は今の「平均 7時間21分」（04 の 3.4）
-              <View
-                key={name}
-                accessible
-                accessibilityLabel={`${spoken} ${value}`}
-                style={[
-                  styles.stat,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
-                ]}
-              >
-                <AppText variant="caption">{name}</AppText>
-                <AppText variant="number">{value}</AppText>
+              // 小さな名前と値を1つの要素にまとめ、読み上げの文字は今の「平均 7時間21分」（04 の 3.4）。
+              // 押せない AppCard は読み上げの文字を受け取らないので、中の View に付ける（04 の 3.10.3）
+              <View key={name} style={styles.stat}>
+                <AppCard>
+                  <View
+                    accessible
+                    accessibilityLabel={`${spoken} ${value}`}
+                    style={styles.statBody}
+                  >
+                    <AppText variant="caption">{name}</AppText>
+                    <AppText variant="number">{value}</AppText>
+                  </View>
+                </AppCard>
               </View>
             ))}
           </View>
@@ -114,16 +115,16 @@ export function SleepRecordChartScreen() {
               <View style={styles.ticks}>
                 <View style={styles.tickColumn}>
                   {BAR_TICKS.map((t) => (
-                    <Text key={t} style={tick}>
+                    <AppText key={t} variant="tick">
                       {t}
-                    </Text>
+                    </AppText>
                   ))}
                 </View>
                 <View style={styles.tickColumn}>
                   {BAND_TICKS.map((t, i) => (
-                    <Text key={`${t}-${i}`} style={tick}>
+                    <AppText key={`${t}-${i}`} variant="tick">
                       {t}
-                    </Text>
+                    </AppText>
                   ))}
                 </View>
               </View>
@@ -148,7 +149,7 @@ export function SleepRecordChartScreen() {
                         onPress={() => openDay(day.wakeDate)}
                         style={styles.day}
                       >
-                        <Text style={tick}>{day.label}</Text>
+                        <AppText variant="tick">{day.label}</AppText>
                       </Pressable>
                     ))}
                   </View>
@@ -163,24 +164,31 @@ export function SleepRecordChartScreen() {
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 16 },
-  content: { padding: 16, gap: 12 },
-  segment: { flexDirection: 'row', gap: 8 },
-  segmentItem: { flex: 1 },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  title: { flex: 1, alignItems: 'center' },
-  empty: { alignItems: 'center', gap: 8, paddingVertical: 16 },
-  stat: {
+  center: {
     flex: 1,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 12,
-    gap: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.md,
+    padding: space.lg,
   },
+  content: { padding: space.lg, gap: space.md },
+  segment: { flexDirection: 'row', gap: space.sm },
+  segmentItem: { flex: 1 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+  },
+  title: { flex: 1, alignItems: 'center' },
+  empty: { alignItems: 'center', gap: space.sm, paddingVertical: space.lg },
+  // 平均のカードを横に3つ並べる（高さはそろえる）
+  stats: { flexDirection: 'row', gap: space.sm },
+  stat: { flex: 1 },
+  statBody: { gap: space.xs },
   chartArea: { flexDirection: 'row' },
-  ticks: { width: 48, gap: 20 },
+  ticks: { width: 48, gap: space.xl },
   tickColumn: { height: 180, justifyContent: 'space-between' },
-  tick: { fontSize: 10 },
   plot: { flex: 1 },
   dayRow: { flex: 1, flexDirection: 'row' },
   day: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },

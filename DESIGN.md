@@ -54,8 +54,6 @@
 | `caption` | 13・既定の色は `textMuted` | 補足（時刻の範囲・使う値の説明） |
 | `tick` | 10・既定の色は `textMuted` | グラフの目盛りと日付 |
 
-- 3.10 の実装中（設計書 04 の手順11 まで）は、グラフの目盛りが `fontSize: 10` を直接書いたまま残る（`sleep-record-chart-screen.tsx` の `tick`。手順11 で `<AppText variant="tick">` に置き換える）
-
 ## 4. 余白・角丸
 
 値は `src/lib/ui/app-sizes.ts`。画面では `space.*`・`radius.*` を使い、数字を直接書かない（ESLint では止めず、レビューで守る）。
@@ -83,7 +81,7 @@
 | `radius.lg` | 16 | カード |
 
 - 以前あった 5（色の丸）・6（横棒）は 8 へ寄せた。角丸が幅の半分を超えると丸められるので、見た目は変わらない見込み
-- 3.10 の実装中（設計書 04 の手順11 まで）は、置き換え前の画面に数字の直書きが残る。共通の部品（`AppCard`・`AppButton`・`AppNotice`）と `migration-gate.tsx` は置き換え済み
+- 3.10 の実装中（設計書 04 の手順11 まで）は、置き換え前の画面に数字の直書きが残る。共通の部品（`AppCard`・`AppButton`・`AppNotice`）・`migration-gate.tsx`・推移の画面は置き換え済み
 
 ### そのほかの決まった大きさ
 - 押せる範囲は縦・横 44 以上（ボタン）
@@ -106,7 +104,7 @@
 | `AppTabs`・`AppStack` | `app-tabs.tsx`・`app-stack.tsx` | 下のタブ・ヘッダー |
 | `useAppTheme` | `use-app-theme.ts` | 今の配色を返すフック |
 
-- 今は、グラフの平均のカード（`sleep-record-chart-screen.tsx` の `stat`）だけが `AppCard` を使わず、カードと同じ見た目を自前で作っている（内側の余白は 12。`AppCard` は 16）
+- 押せないカードに読み上げの文字を付けるときは、`AppCard` の中に `accessible` な View を置いて、そこに付ける（例：グラフの平均のカード）
 
 ## 6. 今の配色の評価（2026-12-02）
 
