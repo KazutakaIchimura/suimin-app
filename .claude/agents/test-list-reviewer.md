@@ -1,7 +1,7 @@
 ---
 name: test-list-reviewer
 description: テストコードを書く前のテストリスト（設計書の「テストリスト」節）を、設計書との対応・境界値/異常系の網羅・テスト種別の切り分けの観点でレビューする
-model: opus
+model: sonnet
 tools: Read, Grep, Glob
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: design-reviewer
 description: 実装の差分を設計書と照合し、乖離を報告する
-model: opus
+model: sonnet
 tools: Read, Grep, Glob, Bash
 ---
 
