@@ -4,11 +4,16 @@
 // renderRouter が src/app/ のすべてのルート（グラフの画面を含む）を読み込むため、全テストに効かせる
 const Nothing = () => null;
 
-jest.mock('victory-native', () => ({
-  __esModule: true,
-  CartesianChart: Nothing,
-  Bar: Nothing,
-}));
+// CartesianChart は props のない空の View を1つ描く名前付きの部品にする（04 の 3.10.11・I14-9）。
+// テストが描かれた View から Fiber をたどり、CartesianChart が受け取った props を読むため。子（絵）は描かない
+jest.mock('victory-native', () => {
+  const { View } = jest.requireActual('react-native');
+  const React = jest.requireActual('react');
+  function CartesianChart() {
+    return React.createElement(View);
+  }
+  return { __esModule: true, CartesianChart, Bar: Nothing };
+});
 
 jest.mock('@shopify/react-native-skia', () => ({
   __esModule: true,

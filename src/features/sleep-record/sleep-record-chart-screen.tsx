@@ -134,6 +134,7 @@ export function SleepRecordChartScreen() {
                   bands={state.days.map((d) => d.band)}
                   barColor={colors.chartBar}
                   bandColor={colors.chartBand}
+                  gridColor={colors.chartGrid}
                 />
                 {/* 日ごとの透明なボタン（タップで詳細へ。読み上げの説明もここに付ける） */}
                 <View style={StyleSheet.absoluteFill}>

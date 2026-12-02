@@ -15,6 +15,8 @@ export type AppColors = {
   danger: string;
   chartBar: string;
   chartBand: string;
+  /** 推移のグラフの横線（3.10.11。文字ではないので 3:1 の対象外） */
+  chartGrid: string;
   stageDeep: string;
   stageLight: string;
   stageRem: string;
@@ -38,6 +40,7 @@ const LIGHT: AppTheme = {
     danger: '#C62845',
     chartBar: '#9A5800',
     chartBand: '#8E7CC3',
+    chartGrid: '#BEC4DA',
     stageDeep: '#2E3A9E',
     stageLight: '#6F86E8',
     stageRem: '#138A7E',
@@ -60,6 +63,7 @@ const DARK: AppTheme = {
     danger: '#FF7A8A',
     chartBar: '#FFB84D',
     chartBand: '#B9A6F0',
+    chartGrid: '#414C84',
     stageDeep: '#6272F5',
     stageLight: '#B3C0FF',
     stageRem: '#3FC9B6',

@@ -15,6 +15,7 @@ const DARK = {
   danger: '#FF7A8A',
   chartBar: '#FFB84D',
   chartBand: '#B9A6F0',
+  chartGrid: '#414C84',
   stageDeep: '#6272F5',
   stageLight: '#B3C0FF',
   stageRem: '#3FC9B6',
@@ -34,6 +35,7 @@ const LIGHT = {
   danger: '#C62845',
   chartBar: '#9A5800',
   chartBand: '#8E7CC3',
+  chartGrid: '#BEC4DA',
   stageDeep: '#2E3A9E',
   stageLight: '#6F86E8',
   stageRem: '#138A7E',
@@ -42,12 +44,12 @@ const LIGHT = {
 };
 
 describe('themeOf', () => {
-  it('T010 ダークの設定ではダークの配色（3.2 の表の16の値）', () => {
+  it('T010 ダークの設定ではダークの配色（3.2 の表の17の値）', () => {
     expect(themeOf('dark')).toEqual({ dark: true, colors: DARK });
   });
 
   it.each(['light', null, undefined] as const)(
-    'T011 %s（ライト・不明）はライトの配色（3.2 の表の16の値）',
+    'T011 %s（ライト・不明）はライトの配色（3.2 の表の17の値）',
     (scheme) => {
       expect(themeOf(scheme)).toEqual({ dark: false, colors: LIGHT });
     },
