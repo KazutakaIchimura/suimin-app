@@ -105,6 +105,7 @@
 | `AppNotice` | `app-notice.tsx` | 案内（`info`）・失敗（`error`）のカード |
 | `AppTabs`・`AppStack` | `app-tabs.tsx`・`app-stack.tsx` | 下のタブ・ヘッダー |
 | `useAppTheme` | `use-app-theme.ts` | 今の配色を返すフック |
+| `AppThemeProvider` | `app-theme-provider.tsx` | ナビゲーション（ヘッダー・画面の背景・戻るボタン）に今の配色を渡す。`src/app/_layout.tsx` だけで使い、画面では使わない |
 
 - 押せないカードに読み上げの文字を付けるときは、`AppCard` の中に `accessible` な View を置いて、そこに付ける（例：グラフの平均のカード）
 - 一覧のいちばん上の「昨夜」のカード（`src/features/sleep-record/sleep-record-last-night-card.tsx`）：小さな「昨夜」（`caption`）、前夜の主睡眠の睡眠時間（`display`。画面でいちばん大きな文字）、就寝〜起床の時刻（`caption`）、ステージの横棒。内訳の行は出さない（詳細で見る）。押すと今日の詳細へ。今朝の分がまだなければ、押せないカードに「今朝の睡眠はまだ届いていません」（`body`）と同期の案内（`caption`）を出し、古い日の数字を出さない。アラームの入口はこのカードの下
