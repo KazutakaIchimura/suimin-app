@@ -87,6 +87,9 @@ export type StageBreakdownRow = {
 };
 
 /** 1日の詳細 */
+/** 画面に出すステージ内訳の1行。`label` は「深い 1時間30分 20%」、`minutes` は横棒の長さの比に使う（04 の 3.5・3.10.5） */
+export type SleepRecordBreakdownRow = { stage: Stage; label: string; minutes: number };
+
 export type DayDetail =
   | { kind: 'none' }
   | {

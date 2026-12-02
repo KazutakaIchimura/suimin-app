@@ -4,6 +4,9 @@ import {
   type ChartDayValue,
   type Period,
   type PeriodKind,
+  type SleepRecordBreakdownRow,
+  type Stage,
+  type StageBreakdownRow,
 } from '@/features/sleep-record/sleep-record.types';
 
 const DAY_MINUTES = 24 * 60;
@@ -64,4 +67,27 @@ export function formatChartDate(wakeDate: string, kind: PeriodKind): string {
   if (kind === 'month') return String(day);
   const weekday = WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
   return `${day}（${weekday}）`;
+}
+
+const STAGE_LABEL: Record<Stage, string> = {
+  deep: '深い',
+  light: '浅い',
+  rem: 'REM',
+  awake: '覚醒',
+  unspecified: '不明',
+};
+
+/**
+ * ステージ内訳を画面の行にする（04 の 3.10.5。詳細と一覧の昨夜のカードで使う）。受け取った順のまま並べ、
+ * 割合は受け取った `percent` をそのまま使う。行がない（ステージなし・1分未満だけ）ときは `null`
+ */
+export function formatBreakdown(
+  breakdown: StageBreakdownRow[] | null,
+): SleepRecordBreakdownRow[] | null {
+  if (breakdown === null || breakdown.length === 0) return null;
+  return breakdown.map((row) => ({
+    stage: row.stage,
+    label: `${STAGE_LABEL[row.stage]} ${formatMinutes(row.minutes)} ${row.percent}%`,
+    minutes: row.minutes,
+  }));
 }

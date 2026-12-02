@@ -4,19 +4,21 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { parseWakeDate } from '@/features/sleep-record/sleep-record-date.service';
 import {
+  formatBreakdown,
   formatDate,
   formatMinutes,
   formatTime,
 } from '@/features/sleep-record/sleep-record-format.service';
 import { loadDayDetail } from '@/features/sleep-record/sleep-record-query.service';
 import { useSleepRecordStore } from '@/features/sleep-record/sleep-record.store';
-import type { DayDetail, SleepSession, Stage } from '@/features/sleep-record/sleep-record.types';
+import type {
+  DayDetail,
+  SleepRecordBreakdownRow,
+  SleepSession,
+} from '@/features/sleep-record/sleep-record.types';
 import { now } from '@/lib/clock';
 import { createRequestId } from '@/lib/request-id';
 import { useRefocus } from '@/lib/use-refocus';
-
-/** ステージ内訳の1行。`label` は今の文字（「深い 1時間30分 20%」）、`minutes` は横棒の長さの比に使う（04 の 3.5） */
-export type SleepRecordBreakdownRow = { stage: Stage; label: string; minutes: number };
 
 /** 睡眠1件の表示（整形済み） */
 export type SleepRecordDetailSleep = { timeLabel: string; totalLabel: string };
@@ -35,14 +37,6 @@ export type SleepRecordDetailState =
       breakdown: SleepRecordBreakdownRow[] | null;
       naps: (SleepRecordDetailSleep & { id: string })[];
     };
-
-const STAGE_LABEL: Record<Stage, string> = {
-  deep: '深い',
-  light: '浅い',
-  rem: 'REM',
-  awake: '覚醒',
-  unspecified: '不明',
-};
 
 /** DB の読み取りの結果 */
 type DetailRead = { kind: 'loaded'; detail: DayDetail } | { kind: 'failed' };
@@ -99,14 +93,7 @@ export function useSleepRecordDetail(dateParam: string | string[] | undefined) {
       kind: 'found',
       dateLabel: formatDate(main.wakeDate, now()),
       main: toSleep(main),
-      breakdown:
-        breakdown !== null && breakdown.length > 0
-          ? breakdown.map((row) => ({
-              stage: row.stage,
-              label: `${STAGE_LABEL[row.stage]} ${formatMinutes(row.minutes)} ${row.percent}%`,
-              minutes: row.minutes,
-            }))
-          : null,
+      breakdown: formatBreakdown(breakdown),
       naps: naps.map((nap) => ({ id: nap.id, ...toSleep(nap) })),
     };
   }
