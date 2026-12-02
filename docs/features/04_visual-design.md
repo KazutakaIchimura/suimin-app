@@ -408,6 +408,7 @@
     - 帯：`data` は `{ index, from, to }`（`bands` の `from`・`to` を60で割る。`null` の日は 0・0。丸めない。`CartesianChart` が日の横の位置を決めるためだけに使う）、`rects` は日ごとの `{ top, bottom } | null`（上下を反転した時間の単位：`top` は `CHART_AXIS_MINUTES / 60 - from / 60`、`bottom` は `CHART_AXIS_MINUTES / 60 - to / 60`。帯のない日は `null` のまま）、`domainY` は `[0, CHART_AXIS_MINUTES / 60]`（0〜24）
     - `yAxis`：`[{ tickValues: <横線の位置の定数>, tickCount: <その定数>.length, lineColor: gridColor }]`（`tickCount` を定数の長さから作るのは、`tickValues` が `tickCount`（既定5）より多いと黙って間引かれるため）
     - 上限を超える値は切らずにそのまま割る（上限で切るのは集計のサービスの役目。02 の 3.3）
+    - `bars` と `bands` は同じ長さ（日数）で渡る前提（集計のサービスが日ごとに両方を返す。02 の 3.3）。長さの違いは扱わない
   - `src/features/sleep-record/sleep-record-chart-canvas.tsx`
     - 受け取る値（props の `bars`・`bands`）は今のまま分の単位。props に `gridColor`（配色の `chartGrid`）を足す
     - `chartScaleOf` の結果を、`CartesianChart` の `data`・`domain.y`・`yAxis` と、帯の `Rect`（`rects` が `null` でない日だけ描く。`y` は `yScale(top)`、高さは `yScale(bottom) - yScale(top)`）に渡すだけにする。フォントは渡さない（数字は今のとおり画面の目盛りの文字で出す）
@@ -475,7 +476,7 @@
 - （3.10.11）U18 横線の位置の定数（`sleep-record.types.ts`）：`CHART_BAR_GRID_HOURS` は 0 から `CHART_BAR_MAX_MINUTES / 60` まで、`CHART_AXIS_GRID_HOURS` は 0 から `CHART_AXIS_MINUTES / 60` まで、等しい間隔で増える（定数を変えたときの見張り）。本数が目盛りの文字の数と同じことは、文字が画面の中の定数なので実機で見る（02 の TODO ③）
 - （3.10.11）U19 描画の縮尺（`sleep-record-chart-scale.ts` の `chartScaleOf`）
   - 棒：720分 → 12、0分 → 0、`null` → 0、割り切れない 415分 → 415/60（丸めない）、上限を超える 750分 → 12.5（切らない）。`index` は日の順のまま。`domainY` は `[0, 12]`
-  - 帯：`from` 0・`to` 1440 → `data` 0・24、`rects` `{ top: 24, bottom: 0 }`。`from` 300・`to` 766 → `data` 5・766/60（丸めない）、`rects` `{ top: 19, bottom: 24 - 766 / 60 }`。`null` の日 → `data` 0・0、`rects` `null`。`domainY` は `[0, 24]`
+  - 帯：`from` 0・`to` 1440 → `data` 0・24、`rects` `{ top: 24, bottom: 0 }`。`from` 300・`to` 766 → `data` 5・766/60（丸めない）、`rects` `{ top: 19, bottom: 24 - 766 / 60 }`。`null` の日 → `data` 0・0、`rects` `null`。上限を超える `from` 0・`to` 1500 → `data` 0・25、`rects` `{ top: 24, bottom: -1 }`（切らない）。`domainY` は `[0, 24]`
   - `yAxis`：棒は `[{ tickValues: [0, 4, 8, 12], tickCount: 4, lineColor: <渡した色> }]`、帯は `[{ tickValues: [0, 6, 12, 18, 24], tickCount: 5, lineColor: <渡した色> }]`
   - 日数 0（`bars`・`bands` が空）：`data`・`rects` は空、`domainY` と `yAxis` は同じ
 
@@ -511,7 +512,7 @@
   - （3.10.11）横線の色の props `gridColor` も、配色の `chartGrid` になる（ダークの設定ではダークの値）
   - I14-6 一覧に「週・月の推移」ボタンが出ない（読み込み中・連携の案内あり・睡眠0件・行あり・一覧の読み取りの失敗のどれでも）
   - I14-7 共通の部品：ボタンと押せるカードは、押すと `onPress` が呼ばれ、役割が `button`。`disabled` のときは押しても `onPress` が呼ばれず、読み上げの状態が `disabled`
-  - （3.10.11）I14-9 描画の部品が `CartesianChart`（差し替えの部品）に渡す値：`/chart` で開き、差し替えの部品が描く空の `View` から Fiber をたどって2つの `CartesianChart` の props を集め、`yKeys`（`['hours']` と `['from', 'to']`）で棒と帯を見分ける（並びの順・入れ子に依存しない）。棒は `domain.y` が `[0, 12]`・`data` の `hours` が画面の日ごとの睡眠時間の60分の1・`yAxis` の `tickValues` が `[0, 4, 8, 12]`、帯は `domain.y` が `[0, 24]`・`yAxis` の `tickValues` が `[0, 6, 12, 18, 24]`。`lineColor` はライト・ダークの `chartGrid`。直す前は `domain.y` が分の `[0, 720]`・`[0, 1440]` で `yAxis` がないので落ちる
+  - （3.10.11）I14-9 描画の部品が `CartesianChart`（差し替えの部品）に渡す値：`/chart` で開き、差し替えの部品が描く空の `View` から Fiber をたどって2つの `CartesianChart` の props を集め、`yKeys`（`['hours']` と `['from', 'to']`）で棒と帯を見分ける（並びの順・入れ子に依存しない）。棒は `domain.y` が `[0, 12]`・`data` の `hours` が画面の日ごとの睡眠時間の60分の1・`yAxis` の `tickValues` が `[0, 4, 8, 12]`、帯は `domain.y` が `[0, 24]`・`data` の `from`・`to` が `bands` の60分の1（`null` は 0・0）・`yAxis` の `tickValues` が `[0, 6, 12, 18, 24]`。`lineColor` はライト・ダークの `chartGrid`。直す前は `domain.y` が分の `[0, 720]`・`[0, 1440]` で `yAxis` がないので落ちる
 - （3.10）I17 一覧の昨夜のカード（`sleep-record-list-screen.test.tsx` に足す。`renderRouter` で `/` を開く。I17-7・I17-7b だけは、01 の T162 と同じく一覧の画面の部品を直接描画する（同期の部品を通さず、同期が DB に書いて失敗することがないため））
   - I17-1 今が 11/25 12:00 で、シード S の 11/25 の主睡眠があるとき：`testID` `sleep-record-last-night` のカードの読み上げの文字が「昨夜 ＜主睡眠の睡眠時間＞ ＜就寝〜起床＞」（詳細の画面の大きな数字・時刻と同じ文字）。役割は `button`。ステージの横棒の区間（`sleep-record-stage-segment-<ステージ>`）がカードの中に4つ（深い・浅い・REM・覚醒の順）
   - I17-2 I17-1 のカードを押すと `/sleep/2026-11-25` へ移る
@@ -586,7 +587,7 @@
 17. 案D：I16-6 → `app-settings.schema.ts`・`src/lib/db.ts`・`npx drizzle-kit generate` → I16-1〜I16-5・I16-5b・I16-7・I16-8 → repository・service・store・`app-settings-color-scheme-provider.tsx`・`use-app-settings.ts`・`app-settings-screen.tsx`・`src/app/(settings)/`・`src/app/_layout.tsx`、テストの補助（`tests/integration/helpers/test-db.ts` の Drizzle のスキーマに `app-settings.schema.ts` を足す、`tests/integration/helpers/load-app.ts` の `warmUpApp` に `(settings)/_layout`・`(settings)/settings` を足す。どちらも I16 の Red の前に済ませる） → E7 のフローを足す（実行はエミュレータのある環境で行う）
 18. `DESIGN.md` の冒頭の「3.10 が優先する」を消し、6・7 を 3.10.8 の最後の手順のとおり直す
 19. 人間が実機・Expo Go で 3.10.10 を見る（途中で横線の問題を見つけ、20・21 を足した）
-20. 横線と縦の範囲（3.10.11）：T300（Red）→ `app-theme.ts` に `chartGrid`（Green）→ T301（Red）→ `sleep-record.types.ts` の定数（Green）→ T302・T303（Red）→ `sleep-record-chart-scale.ts` の `chartScaleOf`（Green）→ `native-render-mocks.js` の差し替え（全テストが通ったままを確かめる）→ T304・T305（Red）→ `sleep-record-chart-canvas.tsx`（`chartScaleOf` の結果を渡す・`gridColor`・グラフの間のすき間）と `sleep-record-chart-screen.tsx` の `gridColor`（Green）→ `DESIGN.md` の 2 の表 → T306
+20. 横線と縦の範囲（3.10.11）：T300（Red）→ `app-theme.ts` に `chartGrid`（Green）→ T301（Red）→ `sleep-record.types.ts` の定数（Green）→ T302・T303（Red）→ `sleep-record-chart-scale.ts` の `chartScaleOf`（Green）→ `native-render-mocks.js` の差し替え → T304（全件通ったまま）→ T305・T306（Red）→ `sleep-record-chart-canvas.tsx`（`chartScaleOf` の結果を渡す・`gridColor`・グラフの間のすき間）と `sleep-record-chart-screen.tsx` の `gridColor`（Green）→ `DESIGN.md` の 2 の表 → T307
 21. 人間が実機・Expo Go で、横線と 19 の残りの項目を見る
 
 ## 7. コミット前テスト実行
@@ -898,17 +899,18 @@
 
 ### 手順20 横線と縦の範囲（3.10.11）
 - 配色の期待値は、3.2 の表の値に 3.10.4 の表の新しい値（`chartGrid` を含む）を重ねたもの
-- I14-9（T304）は、差し替えの `CartesianChart` が描く空の `View` を `container.queryAll` で集め、各 `View` の Fiber を親へたどって差し替えの部品（`victory-native` から import した `CartesianChart`）の props を読む。棒と帯は `yKeys` で見分ける
+- I14-9（T305）は、差し替えの `CartesianChart` が描く空の `View` を `container.queryAll` で集め、各 `View` の Fiber を親へたどって差し替えの部品の props を読む。差し替えの部品は、ファイルの先頭で import せず、既存の T093 と同じく `loadApp()` のあとに `require('victory-native')` で取る（`loadApp` がモジュールを読み込み直すため、先頭で import したものは描画されたものと別になる）。棒と帯は `yKeys` で見分ける
 
 | ID | 前提 | 操作 | 期待結果 | 対応 |
 | --- | --- | --- | --- | --- |
 | T300 | （既存の T010・T011 の期待値を直す）T010 の期待するダークの値に `chartGrid` `#414C84`、T011 の期待するライトの値に `chartGrid` `#BEC4DA` を足し、説明の「16の値」を「17の値」にする | `npm test -- tests/unit/lib/ui/app-theme.test.ts` → `app-theme.ts` の型とライト・ダークに `chartGrid` を足す | 直した直後は T010・T011 が落ちる（Red）。`app-theme.ts` を直すと通り、T013（U12-2）・U12-4 も通ったまま | 4・U12-1 |
 | T301 | なし（`tests/unit/features/sleep-record/sleep-record.types.test.ts`、新規） | `CHART_BAR_GRID_HOURS`・`CHART_AXIS_GRID_HOURS` の隣り合う差を求める | 最初が 0、最後がそれぞれ `CHART_BAR_MAX_MINUTES / 60`（12）・`CHART_AXIS_MINUTES / 60`（24）、差がすべて等しい（棒 4、帯 6）。定数がない今は落ちる（Red） | U18 |
-| T302 | なし（`tests/unit/features/sleep-record/sleep-record-chart-scale.test.ts`、新規） | `chartScaleOf(bars, bands, '#123456')` に、`bars` `[720, 0, null, 415, 750]`、`bands` `[{ from: 0, to: 1440 }, { from: 300, to: 766 }, null, { from: 0, to: 0 }, null]` を渡す | 棒の `data` `[{ index: 0, hours: 12 }, { index: 1, hours: 0 }, { index: 2, hours: 0 }, { index: 3, hours: 415 / 60 }, { index: 4, hours: 12.5 }]`（割り切れない値も `toBe` で、丸めないことを確かめる）。帯の `data` `[{ index: 0, from: 0, to: 24 }, { index: 1, from: 5, to: 766 / 60 }, { index: 2, from: 0, to: 0 }, { index: 3, from: 0, to: 0 }, { index: 4, from: 0, to: 0 }]`、`rects` `[{ top: 24, bottom: 0 }, { top: 19, bottom: 24 - 766 / 60 }, null, { top: 24, bottom: 24 }, null]`。`domainY` は `[0, 12]`・`[0, 24]`。`yAxis` は棒 `[{ tickValues: [0, 4, 8, 12], tickCount: 4, lineColor: '#123456' }]`・帯 `[{ tickValues: [0, 6, 12, 18, 24], tickCount: 5, lineColor: '#123456' }]`。ファイルがない今は落ちる（Red） | U19 |
+| T302 | なし（`tests/unit/features/sleep-record/sleep-record-chart-scale.test.ts`、新規） | `chartScaleOf(bars, bands, '#123456')` に、`bars` `[720, 0, null, 415, 750]`、`bands` `[{ from: 0, to: 1440 }, { from: 300, to: 766 }, null, { from: 0, to: 0 }, { from: 0, to: 1500 }]` を渡す | 棒の `data` `[{ index: 0, hours: 12 }, { index: 1, hours: 0 }, { index: 2, hours: 0 }, { index: 3, hours: 415 / 60 }, { index: 4, hours: 12.5 }]`（割り切れない値も `toBe` で、丸めないことを確かめる）。帯の `data` `[{ index: 0, from: 0, to: 24 }, { index: 1, from: 5, to: 766 / 60 }, { index: 2, from: 0, to: 0 }, { index: 3, from: 0, to: 0 }, { index: 4, from: 0, to: 25 }]`、`rects` `[{ top: 24, bottom: 0 }, { top: 19, bottom: 24 - 766 / 60 }, null, { top: 24, bottom: 24 }, { top: 24, bottom: -1 }]`（上限を超える値も切らない）。`domainY` は `[0, 12]`・`[0, 24]`。`yAxis` は棒 `[{ tickValues: [0, 4, 8, 12], tickCount: 4, lineColor: '#123456' }]`・帯 `[{ tickValues: [0, 6, 12, 18, 24], tickCount: 5, lineColor: '#123456' }]`。ファイルがない今は落ちる（Red） | U19 |
 | T303 | T302 と同じファイル | `chartScaleOf([], [], '#123456')` | 棒・帯の `data` と帯の `rects` が空の配列。`domainY` と `yAxis` は T302 と同じ | U19 |
-| T304 | シード S、`useColorScheme` は `'light'`。`/chart` で開く（T093 と同じ） | 差し替えの `CartesianChart` の props を2つ集め、`yKeys` で棒と帯に分ける | 棒：`yKeys` `['hours']`、`domain.y` `[0, 12]`、`data` の `hours` が、同じ画面の `SleepRecordChartCanvas` の props の `bars` を60で割った値（`null` は 0）、`yAxis` `[{ tickValues: [0, 4, 8, 12], tickCount: 4, lineColor: '#BEC4DA' }]`。帯：`yKeys` `['from', 'to']`、`domain.y` `[0, 24]`、`yAxis` `[{ tickValues: [0, 6, 12, 18, 24], tickCount: 5, lineColor: '#BEC4DA' }]`。直す前は `domain.y` が `[0, 720]`・`[0, 1440]` で `yAxis` がない（Red） | I14-9 |
-| T305 | （既存の T093・T094 に足す）T093（ライト）は `gridColor` が `#BEC4DA`、T094（ダーク）は `#414C84`。T094 では T304 と同じ集め方で、2つの `yAxis` の `lineColor` が `#414C84` であることも確かめる | `npm test -- tests/integration/features/sleep-record/sleep-record-chart-screen.test.tsx` → `sleep-record-chart-canvas.tsx`、`sleep-record-chart-screen.tsx` の `gridColor` | 直した直後は T093・T094 が落ちる（`gridColor` が `undefined`。Red）。直すと T304・T305 が通り、02 の既存のテスト（`bars`・`bands` は分のまま）も通ったまま | 4・I14-5・I14-9 |
-| T306 | （テストを書く項目ではなく、手順20 のあとの確認） | `npm test`、`npm run lint`、`npx tsc --noEmit` | 全件成功。`DESIGN.md` の 2 の表に `chartGrid` があり、値が `app-theme.ts` と一致し、3:1 の対象外と書いてある | 3.10.11 |
+| T304 | （テストを書く項目ではなく、`tests/setup/native-render-mocks.js` の差し替えを変えた直後の確認） | `npm test` | 全件成功のまま（件数も変わらない）。要素の数を数えるテストなどが空の `View` に当たって落ちたら、そのテストを直し、直したテストの一覧をこの行の後ろに追記する | 4 |
+| T305 | 02 の T051 と同じ前提（シード C ＋ 11/23 の 721分・11/27 の 420分、11/23〜の週。描画の部品の `bars` は `[720, 420, 462, null, null, null, null]`、`bands` は `[{ from: 0, to: 720 }, { from: 300, to: 720 }, { from: 314, to: 766 }, null, null, null, null]`）、`useColorScheme` は `'light'` | `/chart` で開き、差し替えの `CartesianChart` の props を集める | 集まる props がちょうど2つで、`yKeys` が `['hours']` のものと `['from', 'to']` のものが1つずつ。棒：`domain.y` `[0, 12]`、`data` が7件で `hours` が `[12, 7, 7.7, 0, 0, 0, 0]`（462/60 = 7.7）、`yAxis` `[{ tickValues: [0, 4, 8, 12], tickCount: 4, lineColor: '#BEC4DA' }]`。帯：`domain.y` `[0, 24]`、`data` が7件で `from`・`to` が `[0, 12]`・`[5, 12]`・`[314 / 60, 766 / 60]`・残り4件は `[0, 0]`、`yAxis` `[{ tickValues: [0, 6, 12, 18, 24], tickCount: 5, lineColor: '#BEC4DA' }]`。直す前は `domain.y` が `[0, 720]`・`[0, 1440]` で `yAxis` がないことで落ちる（Red。落ちた理由がこのとおりかを確かめる） | I14-9 |
+| T306 | （既存の T093・T094 に足す）T093（ライト）は `gridColor` が `#BEC4DA`、T094（ダーク）は `#414C84`。T094 では T305 と同じ集め方で、2つの `yAxis` の `lineColor` が `#414C84` であることも確かめる | `npm test -- tests/integration/features/sleep-record/sleep-record-chart-screen.test.tsx` → `sleep-record-chart-canvas.tsx`、`sleep-record-chart-screen.tsx` の `gridColor` | 直した直後は T093・T094 が落ちる（`gridColor` が `undefined`。Red）。直すと T305・T306 が通り、02 の既存のテスト（`bars`・`bands` は分のまま）も通ったまま | 4・I14-5・I14-9 |
+| T307 | （テストを書く項目ではなく、手順20 のあとの確認） | `npm test`、`npm run lint`、`npx tsc --noEmit` | 全件成功。`DESIGN.md` の 2 の表に `chartGrid` があり、値が `app-theme.ts` と一致し、3:1 の対象外と書いてある | 3.10.11 |
 
 ## レビュー記録
 <!-- ai-review スキルが合格時に1行ずつ追記する（例：- 2026-11-18 plan 合格（1ラウンド）） -->
@@ -919,6 +921,7 @@
 - 2026-12-02 plan 合格（3.10 の修正。3ラウンド、P1 4→3→0。要確認は人間が決めた：昼寝が昨夜に出るのを受け入れる、DESIGN.md・CLAUDE.md をこのブランチに含める（今回限り）、同じ項目を押しても保存し直す、余白の数字は人の目で守る、要件は機能の節に置く、04 の修正のまま。3ラウンド目の P2 10件は全部直した）
 - 2026-12-02 test 合格（3.10 の修正、T200〜T296。4ラウンド、P1 3→3→3→1。4ラウンド目の P1 1件・P2 9件を直したうえで人間の判断で合格。I17-10 は睡眠0件から同期で届く場合で代表させる、ESLint のテンプレート文字列も大文字・小文字を区別しない、`eslint-config-expo` に `no-restricted-syntax` はない、と決めた）
 - 2026-12-02 plan 合格（3.10.11 推移のグラフの横線と縦の範囲の追加。3ラウンド、P0/P1 1/2→1/4→0/2。3ラウンド目の P1 2件・P2 7件・要確認2件（置き場所は別ファイル、U18 は残す）を直したうえで人間の判断で合格）
+- 2026-12-02 test 合格（3.10.11 の T300〜T307。1ラウンド、P0・P1 0件。P2 5件（差し替えの部品を loadApp のあとに require で取る、T305 の具体値と2つちょうど・帯の data、差し替えを変えた直後の確認 T304、帯の上限超え）と要確認（bars・bands は同じ長さの前提）は直した）
 
 ## 修正履歴
 <!-- 既存機能の修正時に1行ずつ追記する（例：- 2026-12-01 ログイン失敗時のロック回数を5回に変更） -->
