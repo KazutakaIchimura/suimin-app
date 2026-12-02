@@ -750,7 +750,9 @@
 | --- | --- | --- | --- | --- |
 | T200 | （テストを書く項目ではなく、手順9・10 のあとの確認）`app-sizes.ts` を作り、共通の部品・`migration-gate.tsx` を置き換え、`tick` を足す | `npm test`、`npm run lint`、`npx tsc --noEmit` | 既存の全件が成功のまま（件数も変わらない）。lint・型チェックが通る。3.10.8 のこの手順の分を `DESIGN.md` に反映した（コミットに含める） | 3.10.2・3.10.3・5 のテストの対象外 |
 | T201 | （テストを書く項目ではなく、手順11 の各画面のあとの確認）推移 → 一覧 → 詳細と横棒 → アラームの順に1画面ずつ置き換える | 画面ごとに `npm test`、`npm run lint`、`npx tsc --noEmit` | 既存の全件が成功のまま（平均のカードは読み上げの文字で探しているので変わらない。4）。通らなかったテストがあれば、直した内容をこの行の後ろに追記する | 4・5 のテストの対象外 |
+|  | （結果 2026-12-02）推移・一覧・詳細と横棒・アラームのどの画面のあとも全件成功・lint・型チェックが通った。直したテストはない |  |  |  |
 | T202 | （テストを書く項目ではなく、手順11 のあとの確認） | `grep` で、置き換えたファイルに 3.10.2 の「定数にしないもの」以外の余白・角丸の数字（`padding`・`margin`・`gap`・`borderRadius` に数字）が残っていないかを探す | 残っていない。寄せた箇所（6 → 8、20 → 24、5・6 → 8）を一覧にして、この行の後ろに追記する（人間への報告に使う） | 3.10.2 |
+|  | （結果 2026-12-02）`src/features`・`src/lib/ui`・`src/lib/migration-gate.tsx` に残っていない。寄せた箇所：`app-button.tsx` のアイコンと文字の間 6 → 8、`smart-alarm-screen.tsx` の使う値のアイコンと文字の間 6 → 8、`sleep-record-chart-screen.tsx` の目盛りの列の間 20 → 24、`sleep-record-detail-screen.tsx` の色の丸の角丸 5 → 8、`sleep-record-stage-bar.tsx` の横棒の角丸 6 → 8。ほかに平均のカードの内側の余白 12 → 16（3.10.3） |  |  |  |
 
 ### 手順12 ESLint（単体）：`tests/unit/eslint.config.test.ts`（新規、`@jest-environment node`）
 - ESLint の `ESLint` クラスに、リポジトリの `eslint.config.js` をそのまま読み込ませ、`lintText(コード, { filePath })` の結果の `messages` を見る。「エラーが1つ」は、`ruleId` が `no-restricted-syntax` で `severity` 2 のメッセージがちょうど1つで、文言が「色は src/lib/ui/app-theme.ts の配色の役割を使う（DESIGN.md）」であること。各コードは `const c = <値>;` の1行（JSX の属性だけは `<View color="#fff" />` を返す部品）。どの項目も、`messages` に `fatal: true`（構文エラー）のメッセージが1つもないことを先に確かめる（構文エラーだと何も検査されずに「0件」が通ってしまうため）。`eslint-config-expo` は `no-restricted-syntax` を設定していない（2026-12-02 に `calculateConfigForFile` で確かめた）ので、残すべき既存の禁止はない（3.10.7 の最後の項目は該当なし）

@@ -7,6 +7,7 @@ import { AppButton } from '@/lib/ui/app-button';
 import { AppCard } from '@/lib/ui/app-card';
 import { AppIcon } from '@/lib/ui/app-icon';
 import { AppNotice } from '@/lib/ui/app-notice';
+import { space } from '@/lib/ui/app-sizes';
 import { AppText } from '@/lib/ui/app-text';
 import { useAppTheme } from '@/lib/ui/use-app-theme';
 
@@ -122,9 +123,9 @@ export function SmartAlarmScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, gap: 24 },
-  section: { gap: 12 },
-  candidate: { flexDirection: 'row', alignItems: 'baseline', gap: 12 },
-  params: { flexDirection: 'row', gap: 6, alignItems: 'flex-start' },
-  paramsText: { flex: 1, gap: 2 },
+  container: { padding: space.lg, gap: space.xl },
+  section: { gap: space.md },
+  candidate: { flexDirection: 'row', alignItems: 'baseline', gap: space.md },
+  params: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' },
+  paramsText: { flex: 1, gap: space.xxs },
 });
