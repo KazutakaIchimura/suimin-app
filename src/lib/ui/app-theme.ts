@@ -15,6 +15,8 @@ export type AppColors = {
   danger: string;
   chartBar: string;
   chartBand: string;
+  /** 推移のグラフの横線（3.10.11。文字ではないので 3:1 の対象外） */
+  chartGrid: string;
   stageDeep: string;
   stageLight: string;
   stageRem: string;
@@ -33,16 +35,17 @@ const LIGHT: AppTheme = {
     border: '#DDE1EE',
     text: '#1B1F3B',
     textMuted: '#5A6080',
-    primary: '#4F5BD5',
+    primary: '#9A5800',
     onPrimary: '#FFFFFF',
     danger: '#C62845',
-    chartBar: '#4F5BD5',
+    chartBar: '#9A5800',
     chartBand: '#8E7CC3',
-    stageDeep: '#3B4BC8',
-    stageLight: '#7C8CF0',
-    stageRem: '#B07CE8',
-    stageAwake: '#F0A35E',
-    stageUnspecified: '#A3A8BF',
+    chartGrid: '#BEC4DA',
+    stageDeep: '#2E3A9E',
+    stageLight: '#6F86E8',
+    stageRem: '#138A7E',
+    stageAwake: '#C76A12',
+    stageUnspecified: '#868BA3',
   },
 };
 
@@ -53,18 +56,19 @@ const DARK: AppTheme = {
     surface: '#1A2147',
     surfaceMuted: '#232B57',
     border: '#2C3566',
-    text: '#E8EAF6',
+    text: '#D3D7EA',
     textMuted: '#A9AFD1',
-    primary: '#8FA2FF',
+    primary: '#FFB84D',
     onPrimary: '#0E1330',
     danger: '#FF7A8A',
-    chartBar: '#8FA2FF',
+    chartBar: '#FFB84D',
     chartBand: '#B9A6F0',
-    stageDeep: '#5C6CFF',
-    stageLight: '#9AA8FF',
-    stageRem: '#C79BFF',
+    chartGrid: '#414C84',
+    stageDeep: '#6272F5',
+    stageLight: '#B3C0FF',
+    stageRem: '#3FC9B6',
     stageAwake: '#FFB877',
-    stageUnspecified: '#7A809E',
+    stageUnspecified: '#8C92B0',
   },
 };
 

@@ -86,6 +86,9 @@ export type StageBreakdownRow = {
   percent: number;
 };
 
+/** 画面に出すステージ内訳の1行。`label` は「深い 1時間30分 20%」、`minutes` は横棒の長さの比に使う（04 の 3.5・3.10.5） */
+export type SleepRecordBreakdownRow = { stage: Stage; label: string; minutes: number };
+
 /** 1日の詳細 */
 export type DayDetail =
   | { kind: 'none' }
@@ -135,6 +138,15 @@ export const CHART_AXIS_MINUTES = 24 * 60;
 
 /** 睡眠時間の棒の縦軸の上限（12時間を分で。3.1「日ごとの値」） */
 export const CHART_BAR_MAX_MINUTES = 12 * 60;
+
+/** 睡眠時間の棒のグラフの横線の位置（時間。目盛りの文字 0・4・8・12時間の位置。04 の 3.10.11） */
+export const CHART_BAR_GRID_HOURS: readonly number[] = [0, 4, 8, 12];
+
+/**
+ * 時刻の帯のグラフの横線の位置（時間。18:00・0:00・6:00・12:00・18:00 の位置。04 の 3.10.11）。
+ * 帯のグラフは上下を反転して描くが、この並びは反転しても同じ位置になる
+ */
+export const CHART_AXIS_GRID_HOURS: readonly number[] = [0, 6, 12, 18, 24];
 
 /** 期間の種類（週・月） */
 export type PeriodKind = 'week' | 'month';

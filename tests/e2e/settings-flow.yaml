@@ -1,0 +1,50 @@
+# E7 配色の設定（04 の設計書のテストリスト T290）。選んだ値が保存され、起動し直しても残ることを確かめる。
+# 色そのものは 3.10.10 の実機で見る
+appId: dev.suimin.app
+tags:
+  - android
+onFlowStart:
+  - runFlow:
+      file: subflows/seed.yaml
+      env:
+        SEED: 数日分
+  - runFlow:
+      file: subflows/reset-app.yaml
+      env:
+        READ_SLEEP: allow
+onFlowComplete:
+  - runFlow: subflows/restore.yaml
+---
+- runScript:
+    file: seed/sleep-seed.js
+    env:
+      SEED: 数日分
+- extendedWaitUntil:
+    visible: ${output.latestDate}
+    timeout: 60000
+# 下のタブの「設定」を押す（04 の 3.10.6）
+- tapOn: 設定
+# 準備：端末の設定に合わせる
+- tapOn: 端末の設定に合わせる
+- tapOn: 常にダーク
+- assertVisible:
+    text: 常にダーク
+    selected: true
+# 保存が残ることを確かめるため、データを消さずに起動し直す
+- stopApp
+- launchApp:
+    clearState: false
+- tapOn: 設定
+- extendedWaitUntil:
+    visible:
+      text: 常にダーク
+      selected: true
+    timeout: 30000
+- assertNotVisible:
+    text: 端末の設定に合わせる
+    selected: true
+# 後始末：端末の設定に合わせる（次のフローは reset-app でデータを消してから始まる）
+- tapOn: 端末の設定に合わせる
+- assertVisible:
+    text: 端末の設定に合わせる
+    selected: true

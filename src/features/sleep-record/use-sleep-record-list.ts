@@ -6,18 +6,25 @@ import { Platform } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 
 import {
+  formatBreakdown,
   formatDate,
   formatMinutes,
   formatTime,
 } from '@/features/sleep-record/sleep-record-format.service';
 import { buildGuides } from '@/features/sleep-record/sleep-record-guide.service';
-import { loadDaySummaries } from '@/features/sleep-record/sleep-record-query.service';
+import { localDate } from '@/features/sleep-record/sleep-record-period.service';
+import {
+  loadDayDetail,
+  loadDaySummaries,
+} from '@/features/sleep-record/sleep-record-query.service';
 import { useSleepRecordStore } from '@/features/sleep-record/sleep-record.store';
 import type {
+  DayDetail,
   DaySummary,
   Guide,
   GuideAction,
   HealthOs,
+  Stage,
 } from '@/features/sleep-record/sleep-record.types';
 import { now } from '@/lib/clock';
 import { createRequestId } from '@/lib/request-id';
@@ -33,6 +40,22 @@ export type SleepRecordListRow = {
   napLabel: string | null;
 };
 
+/**
+ * 一覧のいちばん上の「昨夜」のカード（04 の 3.10.5）。`found` は今朝の分（帰属日が今日の主睡眠）があるとき、
+ * `notYet` はまだ届いていないとき
+ */
+export type SleepRecordLastNight =
+  | {
+      kind: 'found';
+      totalLabel: string;
+      timeLabel: string;
+      accessibilityLabel: string;
+      /** 横棒の区間。ステージなし・1分以上のステージがないときは `null`（横棒を出さない） */
+      breakdown: { stage: Stage; minutes: number }[] | null;
+      wakeDate: string;
+    }
+  | { kind: 'notYet' };
+
 export type SleepRecordListState =
   | { kind: 'loading' }
   | {
@@ -44,21 +67,45 @@ export type SleepRecordListState =
       errors: string[];
       /** DB の読み取りに失敗したら `null`（「睡眠データを読み込めませんでした」を出す） */
       rows: SleepRecordListRow[] | null;
+      /** 昨夜のカード。出さない（読み取りの失敗・睡眠が1件もない）ときは `null` */
+      lastNight: SleepRecordLastNight | null;
     };
 
 /** DB の読み取りの結果 */
-type ListRead = { kind: 'loaded'; summaries: DaySummary[] } | { kind: 'failed' };
+type ListRead = { kind: 'loaded'; summaries: DaySummary[]; today: DayDetail } | { kind: 'failed' };
 
 /**
- * DB から日ごとの要約一覧を読む（失敗のログは窓口が出す）。
- * `_trigger` は読み直しのきっかけ（版番号と再試行の回数）で、値は使わない（これが変わったときだけ読み直す）
+ * DB から日ごとの要約一覧と、今日（`today`）の詳細を読む（失敗のログは窓口が出す）。要約が先で、要約が失敗したら詳細は読まない。
+ * どちらが失敗しても読み取りの失敗にする。
+ * `_trigger` は読み直しのきっかけ（版番号・再試行の回数・今日）で、値は使わない（これが変わったときだけ読み直す）
  */
-function readList(_trigger: string): ListRead {
+function readList(today: string, _trigger: string): ListRead {
   try {
-    return { kind: 'loaded', summaries: loadDaySummaries({ requestId: createRequestId() }) };
+    const summaries = loadDaySummaries({ requestId: createRequestId() });
+    const detail = loadDayDetail({ wakeDate: today, requestId: createRequestId() });
+    return { kind: 'loaded', summaries, today: detail };
   } catch {
     return { kind: 'failed' };
   }
+}
+
+/** 昨夜のカード（04 の 3.10.5）。睡眠が1件もないときは出さない */
+function toLastNight(read: ListRead): SleepRecordLastNight | null {
+  if (read.kind === 'failed' || read.summaries.length === 0) return null;
+  if (read.today.kind === 'none') return { kind: 'notYet' };
+  const { main, breakdown } = read.today;
+  const totalLabel = formatMinutes(main.asleepMinutes);
+  const timeLabel = `${formatTime(main.startAt)}〜${formatTime(main.endAt)}`;
+  return {
+    kind: 'found',
+    totalLabel,
+    timeLabel,
+    accessibilityLabel: `昨夜 ${totalLabel} ${timeLabel}`,
+    breakdown:
+      formatBreakdown(breakdown)?.map((row) => ({ stage: row.stage, minutes: row.minutes })) ??
+      null,
+    wakeDate: main.wakeDate,
+  };
 }
 
 function toRow(day: DaySummary, today: Date): SleepRecordListRow {
@@ -97,8 +144,10 @@ export function useSleepRecordList() {
   // 初回の描画と、版番号が上がる（同期が成功する）たび・読み取りの再試行のたびに DB から読む。
   // DB の読み取りは同期関数なので描画の中で読み、読み終える前の表示（「読み込み中」や、誤った空の案内）の間を作らない。
   // 読み直しの間も、それまでの表示から結果だけが入れ替わる
-  const readTrigger = `${store.dataVersion}:${readAttempt}`;
-  const read = useMemo(() => readList(readTrigger), [readTrigger]);
+  // 日付が変わったら（タブに戻ったときの描き直しで）今日の詳細を読み直す（04 の 3.10.5）
+  const todayDate = localDate(now());
+  const readTrigger = `${store.dataVersion}:${readAttempt}:${todayDate}`;
+  const read = useMemo(() => readList(todayDate, readTrigger), [todayDate, readTrigger]);
 
   const { sync, requestAccess, openSettings } = store;
   const onAction = useCallback(
@@ -153,6 +202,7 @@ export function useSleepRecordList() {
       requesting: store.requestingAccess,
       errors,
       rows: read.kind === 'loaded' ? read.summaries.map((d) => toRow(d, today)) : null,
+      lastNight: toLastNight(read),
     };
   }
 

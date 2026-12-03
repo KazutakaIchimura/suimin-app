@@ -751,3 +751,301 @@ it('一覧の部品を header なしで描画すると、今の表示のまま�
   await expectSList(app);
   expect(app.screen.queryByRole('button', { name: /^アラーム/ })).toBeNull();
 });
+
+// ---- 04 の 3.10.5 一覧の「昨夜」のカード（設計書 docs/features/04_visual-design.md の I17、テストリスト 手順16） ----
+const LAST_NIGHT_S = '昨夜 7時間12分 23:14〜6:46';
+const LAST_NIGHT_NOT_YET =
+  '昨夜 今朝の睡眠はまだ届いていません。リングのアプリで同期したあと、下に引いて更新してください';
+
+/** 昨夜のカード（出ていなければ `null`） */
+const lastNight = (app: LoadedApp) => app.screen.queryByTestId('sleep-record-last-night');
+
+/** カードの中の横棒の区間（区間は読み上げの対象外なので、隠れた要素も探す） */
+const cardSegments = (app: LoadedApp) =>
+  app.rntl
+    .within(app.screen.getByTestId('sleep-record-last-night'))
+    .queryAllByTestId(/^sleep-record-stage-segment-/, { includeHiddenElements: true })
+    .map((node) => node.props.testID as string);
+
+/** シード S を DB に入れ、ヘルスケアの偽物も同じ睡眠を返すようにして `/` を開く */
+async function openWithS(app: LoadedApp) {
+  seedS(mockTestDb.sqlite);
+  app.hk.queryCategorySamples.mockResolvedValue(sIosSamples() as never);
+  await app.open();
+  await expectSList(app);
+}
+
+// T255
+it('今朝の分があれば、昨夜のカードに主睡眠の時間・時刻と横棒が出て、内訳の文字は出ない', async () => {
+  const app = load();
+  await openWithS(app);
+
+  const card = await app.screen.findByTestId('sleep-record-last-night');
+  expect(card.props.accessibilityLabel).toBe(LAST_NIGHT_S);
+  expect(card.props.accessibilityRole).toBe('button');
+  expect(cardSegments(app)).toEqual([
+    'sleep-record-stage-segment-deep',
+    'sleep-record-stage-segment-light',
+    'sleep-record-stage-segment-rem',
+    'sleep-record-stage-segment-awake',
+  ]);
+  expect(
+    app.rntl.within(card).queryByText(/深い|浅い|REM|覚醒/, { includeHiddenElements: true }),
+  ).toBeNull();
+});
+
+const MIN = 60 * 1000;
+const jst = (local: string) => new Date(`${local}:00+09:00`).getTime();
+
+/**
+ * テスト専用の睡眠を、テスト対象を通さず SQL で DB に入れる（01 の詳細のテストの `seedSession` と同じ形。ステージの長さはミリ秒）。
+ * ヘルスケアの偽物は既定の空のままにする（同期で DB の睡眠は消えない。04 のテストリストの共通の前提）
+ */
+function seedSession(
+  id: string,
+  start: string,
+  wakeDate: string,
+  asleepMinutes: number,
+  hasStages: boolean,
+  stages: [string, number][],
+) {
+  let at = jst(start);
+  const list = stages.map(([stage, ms]) => {
+    const interval = { stage, startAt: at, endAt: at + ms };
+    at = interval.endAt;
+    return interval;
+  });
+  mockTestDb.sqlite
+    .prepare(
+      'INSERT INTO sleep_sessions (id, source_id, start_at, end_at, wake_date, asleep_minutes, has_stages) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(id, 'com.soxai', jst(start), at, wakeDate, asleepMinutes, hasStages ? 1 : 0);
+  const insert = mockTestDb.sqlite.prepare(
+    'INSERT INTO sleep_stages (session_id, stage, start_at, end_at) VALUES (?, ?, ?, ?)',
+  );
+  for (const s of list) insert.run(id, s.stage, s.startAt, s.endAt);
+}
+
+/** 一覧の画面の部品を、ルーターを通さず直接描画する（01 の T162 の形。同期の部品を通さない） */
+async function renderListDirectly() {
+  const { createElement } = require('react') as typeof import('react');
+  const { SleepRecordListScreen } =
+    require('@/features/sleep-record/sleep-record-list-screen') as typeof import('@/features/sleep-record/sleep-record-list-screen');
+  const { render } =
+    require('@testing-library/react-native') as typeof import('@testing-library/react-native');
+  await render(createElement(SleepRecordListScreen));
+}
+
+// T256
+it('昨夜のカードを押すと、今日の詳細 /sleep/2026-11-25 に移る', async () => {
+  const app = load();
+  await openWithS(app);
+
+  await app.rntl.fireEvent.press(await app.screen.findByTestId('sleep-record-last-night'));
+
+  expect(app.screen).toHavePathname('/sleep/2026-11-25');
+  const detail = await app.screen.findByTestId('sleep-record-detail');
+  expect(app.rntl.within(detail).getByText('11月25日（水）')).toBeOnTheScreen();
+});
+
+// T257
+it('今朝の分がなければ「まだ届いていません」の押せないカードで、時間・時刻・横棒は出ない', async () => {
+  jest.setSystemTime(new Date('2026-11-26T12:00:00+09:00'));
+  const app = load();
+  await openWithS(app);
+
+  const card = await app.screen.findByTestId('sleep-record-last-night');
+  expect(card.props.accessibilityLabel).toBe(LAST_NIGHT_NOT_YET);
+  expect(card.props.accessibilityRole).toBeUndefined();
+  const inCard = app.rntl.within(card);
+  expect(inCard.queryByText('7時間12分')).toBeNull();
+  expect(inCard.queryByText('23:14〜6:46')).toBeNull();
+  expect(cardSegments(app)).toEqual([]);
+
+  await app.rntl.fireEvent.press(card);
+  expect(app.screen).toHavePathname('/');
+});
+
+// T258
+it('ステージなしの主睡眠は、時間・時刻だけで横棒を出さない', async () => {
+  const app = load();
+  seedSession('plain', '2026-11-24T23:00', '2026-11-25', 420, false, [['unspecified', 420 * MIN]]);
+
+  await app.open();
+
+  const card = await app.screen.findByTestId('sleep-record-last-night');
+  expect(card.props.accessibilityLabel).toBe('昨夜 7時間0分 23:00〜6:00');
+  expect(cardSegments(app)).toEqual([]);
+});
+
+// T259
+it('1分以上のステージがない主睡眠は、横棒を出さない', async () => {
+  const app = load();
+  seedSession('short-awake', '2026-11-24T23:00', '2026-11-25', 420, true, [['awake', 30 * 1000]]);
+  // 就寝〜起床は 23:00〜6:00（ステージは 30秒だけなので、終わりの時刻を直す）
+  mockTestDb.sqlite
+    .prepare('UPDATE sleep_sessions SET end_at = ? WHERE id = ?')
+    .run(jst('2026-11-25T06:00'), 'short-awake');
+
+  await app.open();
+
+  const card = await app.screen.findByTestId('sleep-record-last-night');
+  expect(card.props.accessibilityLabel).toBe('昨夜 7時間0分 23:00〜6:00');
+  expect(cardSegments(app)).toEqual([]);
+});
+
+// T260
+it('カードの睡眠時間は主睡眠だけで、一覧の行は昼寝を含む合計', async () => {
+  const app = load();
+  await openWithS(app);
+
+  const card = await app.screen.findByTestId('sleep-record-last-night');
+  expect(card.props.accessibilityLabel).toBe(LAST_NIGHT_S);
+  const list = app.screen.getByTestId('sleep-record-list');
+  expect(app.rntl.within(list).getByText('7時間42分')).toBeOnTheScreen();
+});
+
+// T261
+describe('睡眠が1件もないときは、昨夜のカードを出さない', () => {
+  it('許可あり：データなしの案内', async () => {
+    const app = load();
+
+    await app.open();
+
+    expect(
+      await app.screen.findByText(
+        '睡眠データがありません。許可していない場合は、設定 → ヘルスケア → データアクセスとデバイス → suimin-app で睡眠を許可してください。SOXAI アプリのヘルスケア連携も確認してください',
+      ),
+    ).toBeOnTheScreen();
+    expect(lastNight(app)).toBeNull();
+  });
+
+  it('許可を求める前：連携のボタン', async () => {
+    const app = load();
+    app.hk.getRequestStatusForAuthorization.mockResolvedValue(1 as never); // shouldRequest
+
+    await app.open();
+
+    expect(await app.screen.findByText('ヘルスケアと連携する')).toBeOnTheScreen();
+    expect(lastNight(app)).toBeNull();
+  });
+});
+
+// T262
+it('一覧の読み取りが失敗したら、カードを出さず今日の詳細も読まない。再試行でカードが出る', async () => {
+  const app = load();
+  seedS(mockTestDb.sqlite);
+  await app.store.getState().refreshAccess();
+  const { named } = captureLogs();
+  mockTestDb.close();
+
+  await renderListDirectly();
+
+  expect(await app.screen.findByText('睡眠データを読み込めませんでした')).toBeOnTheScreen();
+  expect(app.screen.getByRole('button', { name: '再試行' })).toBeOnTheScreen();
+  expect(lastNight(app)).toBeNull();
+  expect(named('sleepRecord.loadList').map((l) => l.level)).toEqual(['error']);
+  expect(named('sleepRecord.loadDetail')).toEqual([]);
+
+  mockTestDb.reopen();
+  await app.rntl.fireEvent.press(app.screen.getByRole('button', { name: '再試行' }));
+
+  const card = await app.screen.findByTestId('sleep-record-last-night');
+  expect(card.props.accessibilityLabel).toBe(LAST_NIGHT_S);
+});
+
+// T263
+it('今日の詳細の読み取りが失敗したら、読み取りの失敗にしてカードも行も出さない', async () => {
+  const app = load();
+  seedS(mockTestDb.sqlite);
+  await app.store.getState().refreshAccess();
+  const { named } = captureLogs();
+  mockTestDb.sqlite.exec('DROP TABLE sleep_stages');
+
+  await renderListDirectly();
+
+  expect(await app.screen.findByText('睡眠データを読み込めませんでした')).toBeOnTheScreen();
+  expect(app.screen.getByRole('button', { name: '再試行' })).toBeOnTheScreen();
+  expect(lastNight(app)).toBeNull();
+  expect(app.screen.queryAllByTestId('sleep-record-row')).toEqual([]);
+  expect(named('sleepRecord.loadDetail').map((l) => l.level)).toEqual(['error']);
+  expect(named('sleepRecord.loadList')).toEqual([]);
+});
+
+// T264
+it('日付が変わってからタブに戻ると、昨夜のカードが新しい今日で読み直される', async () => {
+  jest.setSystemTime(new Date('2026-11-25T23:59:00+09:00'));
+  const app = load();
+  await openWithS(app);
+  expect((await app.screen.findByTestId('sleep-record-last-night')).props.accessibilityLabel).toBe(
+    LAST_NIGHT_S,
+  );
+  const { router } = require('expo-router') as typeof import('expo-router');
+
+  jest.setSystemTime(new Date('2026-11-26T00:00:00+09:00'));
+  await app.rntl.act(async () => router.navigate('/chart'));
+  await app.rntl.act(async () => router.navigate('/'));
+
+  await app.rntl.waitFor(() =>
+    expect(lastNight(app)?.props.accessibilityLabel).toBe(LAST_NIGHT_NOT_YET),
+  );
+});
+
+// T265
+it('今朝の分が同期で届いたら、下に引いて更新するとカードが変わる', async () => {
+  jest.setSystemTime(new Date('2026-11-26T12:00:00+09:00'));
+  const app = load();
+  await openWithS(app);
+  expect((await app.screen.findByTestId('sleep-record-last-night')).props.accessibilityLabel).toBe(
+    LAST_NIGHT_NOT_YET,
+  );
+  // 帰属日 11/26 の睡眠（就寝 11/25 23:30、浅い 400分。シード S のサンプルと同じ形）
+  app.hk.queryCategorySamples.mockResolvedValue([
+    ...sIosSamples(),
+    {
+      uuid: 'x-main-26-0',
+      value: 3,
+      startDate: new Date(jst('2026-11-25T23:30')),
+      endDate: new Date(jst('2026-11-25T23:30') + 400 * MIN),
+      sourceRevision: { source: { name: 'SOXAI', bundleIdentifier: 'com.soxai' } },
+    },
+  ] as never);
+
+  await pull(app);
+
+  await app.rntl.waitFor(() =>
+    expect(lastNight(app)?.props.accessibilityLabel).toBe('昨夜 6時間40分 23:30〜6:10'),
+  );
+});
+
+// T266
+it('昨夜のカードが出ない状態から出る状態に変わっても、アラームの入口は作り直されない', async () => {
+  const app = load();
+  const samples = deferred<unknown>();
+  app.hk.queryCategorySamples.mockReturnValue(samples.promise as never);
+
+  await app.open();
+
+  expect(await app.screen.findByTestId('smart-alarm-entry')).toBeOnTheScreen();
+  expect(lastNight(app)).toBeNull();
+  const reads = app.alarm.alarmMock().getAlarmOccurrencesAsync;
+  await app.rntl.waitFor(() => expect(reads).toHaveBeenCalled());
+  const before = reads.mock.calls.length;
+
+  await app.rntl.act(async () => samples.resolve(sIosSamples()));
+
+  await app.rntl.waitFor(() => expect(lastNight(app)?.props.accessibilityLabel).toBe(LAST_NIGHT_S));
+  expect(before).toBe(1);
+  expect(reads).toHaveBeenCalledTimes(1);
+});
+
+// T268（3.10.9 で受け入れた動き。前夜の分が届かず今日の昼寝だけがあると、昼寝が昨夜として出る）
+it('今日の睡眠が昼寝だけなら、その昼寝が昨夜として出る', async () => {
+  const app = load();
+  seedSession('nap-only', '2026-11-25T13:00', '2026-11-25', 30, true, [['light', 30 * MIN]]);
+
+  await app.open();
+
+  const card = await app.screen.findByTestId('sleep-record-last-night');
+  expect(card.props.accessibilityLabel).toBe('昨夜 30分 13:00〜13:30');
+});

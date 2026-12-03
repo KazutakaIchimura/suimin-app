@@ -7,6 +7,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { getDb } from '@/lib/db';
 import type { AppDb } from '@/lib/db.types';
 import { logger } from '@/lib/logger';
+import { space } from '@/lib/ui/app-sizes';
 import { useAppTheme } from '@/lib/ui/use-app-theme';
 
 type Props = { children: ReactNode };
@@ -59,5 +60,5 @@ function MigrationFailed({ error }: { error: unknown }) {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 },
+  fill: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg },
 });

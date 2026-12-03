@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { useSmartAlarmEntry } from '@/features/smart-alarm/use-smart-alarm-entry';
 import { AppCard } from '@/lib/ui/app-card';
 import { AppIcon } from '@/lib/ui/app-icon';
+import { space } from '@/lib/ui/app-sizes';
 import { AppText } from '@/lib/ui/app-text';
 
 export function SmartAlarmEntry() {
@@ -25,6 +26,6 @@ export function SmartAlarmEntry() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingHorizontal: 16, paddingTop: 16 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  wrap: { paddingHorizontal: space.lg, paddingTop: space.lg },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
 });

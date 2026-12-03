@@ -66,6 +66,37 @@ function propsOf(app: LoadedApp, component: { name: string }): Record<string, un
   );
 }
 
+/**
+ * 差し替えの `CartesianChart`（`tests/setup/native-render-mocks.js`。空の View を1つ描く）が受け取った props をすべて集める。
+ * 差し替えの部品は `loadApp()` のあとに `require('victory-native')` で取る（読み込み直す前のものは描かれたものと別になる）。
+ * 棒と帯は並びの順・入れ子ではなく `yKeys` で見分ける（04 の I14-9）
+ */
+function chartPropsOf(app: LoadedApp): { bar: ChartProps; band: ChartProps; count: number } {
+  type Fiber = { type: unknown; memoizedProps: ChartProps; return: Fiber | null };
+  const { CartesianChart } = require('victory-native') as { CartesianChart: unknown };
+  const found = new Set<ChartProps>();
+  for (const node of app.screen.container.queryAll(() => true)) {
+    for (let f = node.unstable_fiber as Fiber | null; f; f = f.return) {
+      if (f.type === CartesianChart) found.add(f.memoizedProps);
+    }
+  }
+  const all = [...found];
+  const byKeys = (keys: string[]) => {
+    const hit = all.filter((p) => JSON.stringify(p.yKeys) === JSON.stringify(keys));
+    if (hit.length !== 1)
+      throw new Error(`yKeys ${keys.join(',')} の CartesianChart が ${hit.length} 個`);
+    return hit[0];
+  };
+  return { bar: byKeys(['hours']), band: byKeys(['from', 'to']), count: all.length };
+}
+
+type ChartProps = {
+  yKeys: string[];
+  data: Record<string, number>[];
+  domain: { y: [number, number] };
+  yAxis?: { tickValues: number[]; tickCount: number; lineColor: string }[];
+};
+
 /** 日ごとのボタン */
 const dayButtons = (app: LoadedApp) => app.screen.queryAllByTestId('sleep-record-chart-day');
 
@@ -342,6 +373,43 @@ it('描画の部品には切った棒・帯が日の順に渡り、読み上げ�
   await expectAverage(app, '8時間54分', '21:05', '6:15');
 });
 
+// T305（04 の 3.10.11・I14-9）
+it('描画の部品は CartesianChart に時間の単位の値・縦の範囲・目盛りに合わせた横線を渡す', async () => {
+  mockScheme = 'light';
+  const app = loadApp();
+  // T051 と同じ前提（起動時の同期を走らせず DB の行を残す）
+  app.hk.getRequestStatusForAuthorization.mockResolvedValue(1 as never); // shouldRequest
+  seedC(mockTestDb.sqlite);
+  seedOne('long-23', '2026-11-22T17:00', '2026-11-23T06:00', '2026-11-23', 721);
+  seedOne('future-27', '2026-11-26T23:00', '2026-11-27T06:00', '2026-11-27', 420);
+
+  await app.open('/chart');
+
+  expect(await app.screen.findByText(WEEK_TITLE)).toBeOnTheScreen();
+  const { bar, band, count } = chartPropsOf(app);
+  expect(count).toBe(2);
+
+  expect(bar.domain.y).toEqual([0, 12]);
+  expect(bar.data).toHaveLength(7);
+  expect(bar.data.map((d) => d.hours)).toEqual([12, 7, 7.7, 0, 0, 0, 0]);
+  expect(bar.yAxis).toEqual([{ tickValues: [0, 4, 8, 12], tickCount: 4, lineColor: '#BEC4DA' }]);
+
+  expect(band.domain.y).toEqual([0, 24]);
+  expect(band.data).toHaveLength(7);
+  expect(band.data.map((d) => [d.from, d.to])).toEqual([
+    [0, 12],
+    [5, 12],
+    [314 / 60, 766 / 60],
+    [0, 0],
+    [0, 0],
+    [0, 0],
+    [0, 0],
+  ]);
+  expect(band.yAxis).toEqual([
+    { tickValues: [0, 6, 12, 18, 24], tickCount: 5, lineColor: '#BEC4DA' },
+  ]);
+});
+
 // T054
 it('開いたまま日付が変わり background → active になると、新しい今日で描き直す（inactive → active では描き直さない）', async () => {
   const app = loadApp();
@@ -552,11 +620,11 @@ describe('04 推移の見た目', () => {
   });
 
   it.each([
-    ['light', '#4F5BD5', '#8E7CC3'],
-    ['dark', '#8FA2FF', '#B9A6F0'],
+    ['light', '#9A5800', '#8E7CC3', '#BEC4DA'],
+    ['dark', '#FFB84D', '#B9A6F0', '#414C84'],
   ] as const)(
-    'T093・T094 %s の設定では、描画の部品に配色の棒・帯の色が渡る',
-    async (scheme, bar, band) => {
+    'T093・T094（T306）%s の設定では、描画の部品に配色の棒・帯・横線の色が渡る',
+    async (scheme, bar, band, grid) => {
       mockScheme = scheme;
       const app = loadApp();
       withSeedS(app);
@@ -569,6 +637,11 @@ describe('04 推移の見た目', () => {
       const props = propsOf(app, SleepRecordChartCanvas);
       expect(props.barColor).toBe(bar);
       expect(props.bandColor).toBe(band);
+      // 3.10.11：横線の色は配色の chartGrid。CartesianChart の2つの yAxis にもその色が渡る
+      expect(props.gridColor).toBe(grid);
+      const charts = chartPropsOf(app);
+      expect(charts.bar.yAxis?.map((a) => a.lineColor)).toEqual([grid]);
+      expect(charts.band.yAxis?.map((a) => a.lineColor)).toEqual([grid]);
     },
   );
 });

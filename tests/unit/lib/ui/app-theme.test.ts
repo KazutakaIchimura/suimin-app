@@ -8,18 +8,19 @@ const DARK = {
   surface: '#1A2147',
   surfaceMuted: '#232B57',
   border: '#2C3566',
-  text: '#E8EAF6',
+  text: '#D3D7EA',
   textMuted: '#A9AFD1',
-  primary: '#8FA2FF',
+  primary: '#FFB84D',
   onPrimary: '#0E1330',
   danger: '#FF7A8A',
-  chartBar: '#8FA2FF',
+  chartBar: '#FFB84D',
   chartBand: '#B9A6F0',
-  stageDeep: '#5C6CFF',
-  stageLight: '#9AA8FF',
-  stageRem: '#C79BFF',
+  chartGrid: '#414C84',
+  stageDeep: '#6272F5',
+  stageLight: '#B3C0FF',
+  stageRem: '#3FC9B6',
   stageAwake: '#FFB877',
-  stageUnspecified: '#7A809E',
+  stageUnspecified: '#8C92B0',
 };
 
 const LIGHT = {
@@ -29,25 +30,26 @@ const LIGHT = {
   border: '#DDE1EE',
   text: '#1B1F3B',
   textMuted: '#5A6080',
-  primary: '#4F5BD5',
+  primary: '#9A5800',
   onPrimary: '#FFFFFF',
   danger: '#C62845',
-  chartBar: '#4F5BD5',
+  chartBar: '#9A5800',
   chartBand: '#8E7CC3',
-  stageDeep: '#3B4BC8',
-  stageLight: '#7C8CF0',
-  stageRem: '#B07CE8',
-  stageAwake: '#F0A35E',
-  stageUnspecified: '#A3A8BF',
+  chartGrid: '#BEC4DA',
+  stageDeep: '#2E3A9E',
+  stageLight: '#6F86E8',
+  stageRem: '#138A7E',
+  stageAwake: '#C76A12',
+  stageUnspecified: '#868BA3',
 };
 
 describe('themeOf', () => {
-  it('T010 ダークの設定ではダークの配色（3.2 の表の16の値）', () => {
+  it('T010 ダークの設定ではダークの配色（3.2 の表の17の値）', () => {
     expect(themeOf('dark')).toEqual({ dark: true, colors: DARK });
   });
 
   it.each(['light', null, undefined] as const)(
-    'T011 %s（ライト・不明）はライトの配色（3.2 の表の16の値）',
+    'T011 %s（ライト・不明）はライトの配色（3.2 の表の17の値）',
     (scheme) => {
       expect(themeOf(scheme)).toEqual({ dark: false, colors: LIGHT });
     },
@@ -102,12 +104,37 @@ describe('文字の見やすさ', () => {
   });
 });
 
+describe('色の部品の見やすさ（U12-4、3.10.4）', () => {
+  // ステージの5色とグラフの2色を、カードの色（surface）の上で見分けられること（WCAG 1.4.11 の目安 3:1）
+  const PARTS = [
+    'stageDeep',
+    'stageLight',
+    'stageRem',
+    'stageAwake',
+    'stageUnspecified',
+    'chartBar',
+    'chartBand',
+  ] as const;
+  const PART_CASES = (['light', 'dark'] as const).flatMap((scheme) =>
+    PARTS.map((part) => [scheme, part] as const),
+  );
+
+  it('組み合わせはライト・ダークで14組', () => {
+    expect(PART_CASES).toHaveLength(14);
+  });
+
+  it.each(PART_CASES)('T230 %s の %s と surface のコントラスト比が 3 以上', (scheme, part) => {
+    const { colors } = themeOf(scheme);
+    expect(contrast(colors[part], colors.surface)).toBeGreaterThanOrEqual(3);
+  });
+});
+
 describe('navigationThemeOf', () => {
   it('T014 ライトの配色からナビゲーションの配色を作る（フォントは DefaultTheme のまま）', () => {
     const nav = navigationThemeOf(themeOf('light'), DefaultTheme);
     expect(nav.dark).toBe(false);
     expect(nav.colors).toEqual({
-      primary: '#4F5BD5',
+      primary: '#9A5800',
       background: '#F5F6FB',
       card: '#FFFFFF',
       text: '#1B1F3B',
@@ -121,10 +148,10 @@ describe('navigationThemeOf', () => {
     const nav = navigationThemeOf(themeOf('dark'), DarkTheme);
     expect(nav.dark).toBe(true);
     expect(nav.colors).toEqual({
-      primary: '#8FA2FF',
+      primary: '#FFB84D',
       background: '#0E1330',
       card: '#1A2147',
-      text: '#E8EAF6',
+      text: '#D3D7EA',
       border: '#2C3566',
       notification: '#FF7A8A',
     });

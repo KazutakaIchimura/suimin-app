@@ -5,19 +5,19 @@ import { StyleSheet, Text, type TextStyle } from 'react-native';
 import type { AppColors } from '@/lib/ui/app-theme';
 import { useAppTheme } from '@/lib/ui/use-app-theme';
 
-export type TextVariant = 'display' | 'number' | 'heading' | 'body' | 'caption';
+export type TextVariant = 'display' | 'number' | 'heading' | 'body' | 'caption' | 'tick';
 
 type Props = {
   children: ReactNode;
   variant?: TextVariant;
-  /** 配色の役割の名前（既定は caption だけ textMuted、ほかは text） */
+  /** 配色の役割の名前（既定は caption・tick は textMuted、ほかは text） */
   color?: keyof AppColors;
   accessibilityLabel?: string;
 };
 
 export function AppText({ children, variant = 'body', color, accessibilityLabel }: Props) {
   const { colors } = useAppTheme();
-  const role = color ?? (variant === 'caption' ? 'textMuted' : 'text');
+  const role = color ?? (variant === 'caption' || variant === 'tick' ? 'textMuted' : 'text');
   return (
     <Text
       accessibilityLabel={accessibilityLabel}
@@ -34,4 +34,6 @@ const styles = StyleSheet.create<Record<TextVariant, TextStyle>>({
   heading: { fontSize: 17, fontWeight: '700' },
   body: { fontSize: 15 },
   caption: { fontSize: 13 },
+  /** グラフの目盛りと日付（設計書 04 の 3.10.3） */
+  tick: { fontSize: 10 },
 });

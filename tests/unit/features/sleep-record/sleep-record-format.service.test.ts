@@ -1,6 +1,7 @@
 import { axisOffset } from '@/features/sleep-record/sleep-record-chart.service';
 import {
   formatAxisClock,
+  formatBreakdown,
   formatChartDate,
   formatDate,
   formatDayLabel,
@@ -173,5 +174,58 @@ describe('formatChartDate', () => {
     ['week', '2026-11-29', '29（日）'],
   ] as const)('%s 表示の %s は「%s」', (kind, wakeDate, expected) => {
     expect(formatChartDate(wakeDate, kind)).toBe(expected);
+  });
+});
+
+// 内訳の整形（設計書 04 の 3.10.5、テストリスト 手順16）
+describe('formatBreakdown', () => {
+  it('T250 シード S の 11/25 の内訳を、受け取った順に「名前 時間 割合」の行にする', () => {
+    expect(
+      formatBreakdown([
+        { stage: 'deep', minutes: 90, percent: 20 },
+        { stage: 'light', minutes: 280, percent: 62 },
+        { stage: 'rem', minutes: 62, percent: 14 },
+        { stage: 'awake', minutes: 20, percent: 4 },
+      ]),
+    ).toEqual([
+      { stage: 'deep', label: '深い 1時間30分 20%', minutes: 90 },
+      { stage: 'light', label: '浅い 4時間40分 62%', minutes: 280 },
+      { stage: 'rem', label: 'REM 1時間2分 14%', minutes: 62 },
+      { stage: 'awake', label: '覚醒 20分 4%', minutes: 20 },
+    ]);
+  });
+
+  it('T253 割合は受け取った percent をそのまま使い、分から計算し直さない', () => {
+    expect(
+      formatBreakdown([
+        { stage: 'light', minutes: 238, percent: 99 },
+        { stage: 'awake', minutes: 1, percent: 0 },
+      ]),
+    ).toEqual([
+      { stage: 'light', label: '浅い 3時間58分 99%', minutes: 238 },
+      { stage: 'awake', label: '覚醒 1分 0%', minutes: 1 },
+    ]);
+  });
+
+  it('T254 「不明」の名前', () => {
+    expect(formatBreakdown([{ stage: 'unspecified', minutes: 30, percent: 100 }])).toEqual([
+      { stage: 'unspecified', label: '不明 30分 100%', minutes: 30 },
+    ]);
+  });
+
+  it('T249 ステージの決まった順と逆でも、受け取った順のまま', () => {
+    expect(
+      formatBreakdown([
+        { stage: 'awake', minutes: 20, percent: 4 },
+        { stage: 'deep', minutes: 90, percent: 20 },
+      ]),
+    ).toEqual([
+      { stage: 'awake', label: '覚醒 20分 4%', minutes: 20 },
+      { stage: 'deep', label: '深い 1時間30分 20%', minutes: 90 },
+    ]);
+  });
+
+  it.each([null, []])('T251 %p は null（「ステージ情報なし」）', (input) => {
+    expect(formatBreakdown(input)).toBeNull();
   });
 });

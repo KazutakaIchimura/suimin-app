@@ -21,6 +21,7 @@
 
 ## ディレクトリ構成
 
+- `DESIGN.md` — デザインの決まり（主題・配色・文字・余白・角丸・部品の一覧）
 - `docs/prompt/` — プロンプトテンプレ。関係ないので、一切読まないこと。
 - `docs/features/` — 機能ごとの設計書。1機能1ファイル（例：`01_login.md`）で、要件・設計・タスクを1枚にまとめる
 - `docs/pr/` — PR本文の下書き（create-pr スキルが作成し、投稿前に人間が承認する。`.gitignore` で除外しており、コミットしない）
@@ -52,8 +53,10 @@
 | `src/**/*` | `.claude/rules/architecture.md` , `.claude/rules/logging.md`|
 | `tests/**/*`, テストの追加・変更、テストケース設計時、レビュー実行時 | `.claude/rules/testing.md` |
 | ファイル・フォルダの作成・名前変更時、ブランチ作成時 | `.claude/rules/naming.md` |
+| 画面・見た目を設計する・作る・直すとき（設計書の画面・配色の設計、`src/app/`、`src/features/` の画面の部品、`src/lib/ui/`） | `DESIGN.md` |
 
 - ルールと仕様書が矛盾した場合は、推測で進めず作業を止めて矛盾を報告する
+- 画面を作る・直すときは、必ず `DESIGN.md` に従い、`src/lib/ui/` の部品（`AppText`・`AppCard`・`AppButton` など）と定数（配色・余白・角丸）を使う。色・文字の大きさ・余白・角丸の値を画面に直接書かない。部品・定数に足りないものがあれば、画面で作らず `src/lib/ui/` に足して `DESIGN.md` を更新する
 
 ## 開発の流れ
 
